@@ -1,0 +1,74 @@
+{
+  "expo": {
+    "name": "FamilyChat",
+    "slug": "family-chat",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#075E54"
+    },
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.family.chat",
+      "infoPlist": {
+        "NSCameraUsageDescription": "Allow FamilyChat to access your camera to send photos and videos.",
+        "NSMicrophoneUsageDescription": "Allow FamilyChat to access your microphone for voice notes and calls.",
+        "NSPhotoLibraryUsageDescription": "Allow FamilyChat to access your photos to send images.",
+        "NSPhotoLibraryAddUsageDescription": "Allow FamilyChat to save photos to your library."
+      }
+    },
+    "android": {
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#075E54"
+      },
+      "package": "com.family.chat",
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "RECORD_AUDIO",
+        "VIBRATE",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow FamilyChat to access your camera."
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Allow FamilyChat to access your microphone."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "sounds": [
+            "./assets/notification.wav"
+          ]
+        }
+      ],
+      "expo-font"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "61629900-412b-418b-a22f-482f9be8cda2"
+      }
+    },
+    "owner": "moolman14"
+  }
+}

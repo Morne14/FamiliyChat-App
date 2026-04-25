@@ -1,0 +1,59 @@
+import { supabase, uploadFile } from '../lib/supabase';
+
+const rpc = async (fn, params = {}) => {
+  const { data, error } = await supabase.rpc(fn, params);
+  if (error) throw error;
+  return data;
+};
+
+export const getMe = async () => {
+  const data = await rpc('fc_get_me');
+  return data;
+};
+
+export const updateProfile = async ({ name, about, avatar }) => {
+  let avatarUrl = null;
+  if (avatar?.uri) {
+    const uid = (await supabase.auth.getUser()).data.user.id;
+    avatarUrl = await uploadFile('familychat-avatars', `${uid}/avatar.jpg`, avatar.uri, 'image/jpeg');
+  }
+  return rpc('fc_update_profile', { p_name: name, p_about: about, p_avatar: avatarUrl });
+};
+
+export const updatePrivacy = async ({ privacyLastSeen, privacyAvatar, privacyStatus }) => {
+  return rpc('fc_update_privacy', {
+    p_last_seen: privacyLastSeen,
+    p_avatar_privacy: privacyAvatar,
+    p_status_privacy: privacyStatus,
+  });
+};
+
+export const updateNotificationSettings = async ({ notifyMessages, notifyCalls, notifyGroups }) => {
+  return rpc('fc_update_notifications', {
+    p_messages: notifyMessages,
+    p_calls: notifyCalls,
+    p_groups: notifyGroups,
+  });
+};
+
+export const updatePushToken = async (pushToken) => {
+  return rpc('fc_update_push_token', { p_token: pushToken });
+};
+
+export const searchUsers = async (q) => {
+  return rpc('fc_search_users', { p_query: q });
+};
+
+export const getUserById = async (id) => {
+  const { data, error } = await supabase
+    .from('User')
+    .select('id, name, email, avatar, about, lastSeen, isActive, isChild')
+    .eq('id', id)
+    .single();
+  if (error) throw error;
+  return data;
+};
+
+export const getStarredMessages = async () => {
+  return rpc('fc_get_starred_messages');
+};
