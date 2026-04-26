@@ -1,80 +1,72 @@
-import 'react-native-url-polyfill/auto';
 import 'react-native-gesture-handler';
-import React, { useEffect } from 'react';
-import { View, Text, ScrollView } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { View, Text, ScrollView, StyleSheet } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import * as Notifications from 'expo-notifications';
-import * as Linking from 'expo-linking';
-import { AuthProvider } from './src/contexts/AuthContext';
-import { SocketProvider } from './src/contexts/SocketContext';
-import { ThemeProvider } from './src/contexts/ThemeContext';
-import RootNavigator from './src/navigation';
 
-Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true,
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
-});
+// ── Diagnostic: test Supabase init in a try/catch ──────────────────────────
+let _diagStatus = '⏳ Testing...';
+let _diagError = null;
 
-const linking = {
-  prefixes: [Linking.createURL('/'), 'familychat://'],
-  config: { screens: { ResetPassword: 'reset-password' } },
-};
-
-// Catch any JS errors that occur before React renders
-let _preRenderError = null;
-if (global.ErrorUtils) {
-  const originalHandler = global.ErrorUtils.getGlobalHandler();
-  global.ErrorUtils.setGlobalHandler((error, isFatal) => {
-    if (!_preRenderError) _preRenderError = error;
-    originalHandler(error, isFatal);
-  });
-}
-
-class ErrorBoundary extends React.Component {
-  constructor(props) {
-    super(props);
-    this.state = { error: _preRenderError };
-  }
-  static getDerivedStateFromError(error) { return { error }; }
-  render() {
-    if (this.state.error) {
-      const msg = String(this.state.error?.message || this.state.error);
-      const stack = String(this.state.error?.stack || '').substring(0, 800);
-      return (
-        <ScrollView style={{ flex: 1, backgroundColor: '#1a1a1a', padding: 20 }}
-          contentContainerStyle={{ paddingTop: 60 }}>
-          <Text style={{ color: '#ff5555', fontSize: 16, fontWeight: 'bold', marginBottom: 10 }}>
-            ⚠ App Error
-          </Text>
-          <Text style={{ color: '#ffcc00', fontSize: 13, marginBottom: 8 }}>{msg}</Text>
-          <Text style={{ color: '#aaa', fontSize: 11, fontFamily: 'monospace' }}>{stack}</Text>
-        </ScrollView>
-      );
-    }
-    return this.props.children;
+function runDiag() {
+  try {
+    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+    const { createClient } = require('@supabase/supabase-js');
+    const client = createClient(
+      'https://pzbgpvihuqdhsoseiqko.supabase.co',
+      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB6YmdwdmlodXFkaHNvc2VpcWtvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2MjYxODYsImV4cCI6MjA5MjIwMjE4Nn0.VuAQDj-dLnvTLGRtB-3gjLX2ZvTQVOaXGJe03rrHX7M',
+      { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } }
+    );
+    _diagStatus = '✅ Supabase init OK\nauth: ' + typeof client.auth + '\nrealtime: ' + typeof client.realtime;
+  } catch (e) {
+    _diagStatus = '❌ Supabase init FAILED';
+    _diagError = String(e?.message || e) + '\n\n' + String(e?.stack || '').substring(0, 600);
   }
 }
+
+runDiag();
 
 export default function App() {
+  const [log, setLog] = useState(_diagStatus);
+  const [err, setErr] = useState(_diagError);
+
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener(() => {});
-    return () => sub.remove();
+    // Also try an async auth call
+    (async () => {
+      try {
+        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
+        const { createClient } = require('@supabase/supabase-js');
+        const client = createClient(
+          'https://pzbgpvihuqdhsoseiqko.supabase.co',
+          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB6YmdwdmlodXFkaHNvc2VpcWtvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2MjYxODYsImV4cCI6MjA5MjIwMjE4Nn0.VuAQDj-dLnvTLGRtB-3gjLX2ZvTQVOaXGJe03rrHX7M',
+          { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } }
+        );
+        const { data, error } = await client.auth.getSession();
+        if (error) {
+          setLog((l) => l + '\ngetSession error: ' + error.message);
+        } else {
+          setLog((l) => l + '\ngetSession OK, session: ' + (data.session ? 'exists' : 'null'));
+        }
+      } catch (e) {
+        setErr((prev) => (prev || '') + '\nasync error: ' + String(e?.message || e));
+      }
+    })();
   }, []);
 
   return (
-    <ErrorBoundary>
-      <GestureHandlerRootView style={{ flex: 1 }}>
-        <ThemeProvider>
-          <AuthProvider>
-            <SocketProvider>
-              <RootNavigator />
-            </SocketProvider>
-          </AuthProvider>
-        </ThemeProvider>
-      </GestureHandlerRootView>
-    </ErrorBoundary>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <ScrollView style={s.container} contentContainerStyle={s.content}>
+        <Text style={s.title}>FamilyChat Diagnostic</Text>
+        <Text style={[s.status, { color: err ? '#ff5555' : '#55ff55' }]}>{log}</Text>
+        {err && <Text style={s.error}>{err}</Text>}
+      </ScrollView>
+    </GestureHandlerRootView>
   );
 }
+
+const s = StyleSheet.create({
+  container: { flex: 1, backgroundColor: '#1a1a1a' },
+  content: { padding: 24, paddingTop: 60 },
+  title: { color: '#fff', fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
+  status: { fontSize: 14, marginBottom: 12, lineHeight: 22 },
+  error: { color: '#ffcc00', fontSize: 12, fontFamily: 'monospace', lineHeight: 18 },
+});
