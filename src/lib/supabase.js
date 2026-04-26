@@ -12,10 +12,6 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     persistSession: true,
     detectSessionInUrl: false,
   },
-  realtime: {
-    // Explicitly pass the global WebSocket to avoid detection issues in React Native
-    transport: global.WebSocket,
-  },
 });
 
 /**
@@ -27,7 +23,11 @@ export const uploadFile = async (bucket, path, uri, mimeType) => {
   if (!session) throw new Error('Not authenticated');
 
   const formData = new FormData();
-  formData.append('file', { uri, type: mimeType || 'application/octet-stream', name: path.split('/').pop() });
+  formData.append('file', {
+    uri,
+    type: mimeType || 'application/octet-stream',
+    name: path.split('/').pop(),
+  });
 
   const res = await fetch(`${SUPABASE_URL}/storage/v1/object/${bucket}/${path}`, {
     method: 'POST',

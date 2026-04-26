@@ -1,6 +1,7 @@
+import 'react-native-url-polyfill/auto';
 import 'react-native-gesture-handler';
 import React, { useEffect } from 'react';
-import { View, Text } from 'react-native';
+import { View, Text, ScrollView } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import * as Notifications from 'expo-notifications';
 import * as Linking from 'expo-linking';
@@ -19,30 +20,38 @@ Notifications.setNotificationHandler({
 
 const linking = {
   prefixes: [Linking.createURL('/'), 'familychat://'],
-  config: {
-    screens: {
-      ResetPassword: 'reset-password',
-    },
-  },
+  config: { screens: { ResetPassword: 'reset-password' } },
 };
 
+// Catch any JS errors that occur before React renders
+let _preRenderError = null;
+if (global.ErrorUtils) {
+  const originalHandler = global.ErrorUtils.getGlobalHandler();
+  global.ErrorUtils.setGlobalHandler((error, isFatal) => {
+    if (!_preRenderError) _preRenderError = error;
+    originalHandler(error, isFatal);
+  });
+}
+
 class ErrorBoundary extends React.Component {
-  state = { error: null };
+  constructor(props) {
+    super(props);
+    this.state = { error: _preRenderError };
+  }
   static getDerivedStateFromError(error) { return { error }; }
   render() {
     if (this.state.error) {
+      const msg = String(this.state.error?.message || this.state.error);
+      const stack = String(this.state.error?.stack || '').substring(0, 800);
       return (
-        <View style={{ flex: 1, padding: 24, backgroundColor: '#1a1a1a', justifyContent: 'center' }}>
-          <Text style={{ color: '#ff5555', fontSize: 18, fontWeight: 'bold', marginBottom: 12 }}>
-            App Error
+        <ScrollView style={{ flex: 1, backgroundColor: '#1a1a1a', padding: 20 }}
+          contentContainerStyle={{ paddingTop: 60 }}>
+          <Text style={{ color: '#ff5555', fontSize: 16, fontWeight: 'bold', marginBottom: 10 }}>
+            ⚠ App Error
           </Text>
-          <Text style={{ color: '#fff', fontSize: 13, fontFamily: 'monospace' }}>
-            {String(this.state.error?.message || this.state.error)}
-          </Text>
-          <Text style={{ color: '#aaa', fontSize: 11, marginTop: 12 }}>
-            {this.state.error?.stack?.substring(0, 600)}
-          </Text>
-        </View>
+          <Text style={{ color: '#ffcc00', fontSize: 13, marginBottom: 8 }}>{msg}</Text>
+          <Text style={{ color: '#aaa', fontSize: 11, fontFamily: 'monospace' }}>{stack}</Text>
+        </ScrollView>
       );
     }
     return this.props.children;
@@ -51,9 +60,7 @@ class ErrorBoundary extends React.Component {
 
 export default function App() {
   useEffect(() => {
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
-      // Navigation based on notification type handled here via ref
-    });
+    const sub = Notifications.addNotificationResponseReceivedListener(() => {});
     return () => sub.remove();
   }, []);
 
