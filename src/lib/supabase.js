@@ -12,6 +12,10 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     persistSession: true,
     detectSessionInUrl: false,
   },
+  realtime: {
+    // Explicitly pass the global WebSocket to avoid detection issues in React Native
+    transport: global.WebSocket,
+  },
 });
 
 /**
