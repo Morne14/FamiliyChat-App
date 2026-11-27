@@ -200,7 +200,7 @@ export default function ChatsScreen({ navigation }) {
                   <View style={s.itemRow}>
                     <Text style={s.itemPreview} numberOfLines={1}>{preview || 'Start chatting'}</Text>
                     {item.unreadCount > 0 && (
-                      <View style={s.badge}>
+                      <View style={[s.badge, item.isMuted && { backgroundColor: colors.textTertiary }]}>
                         <Text style={s.badgeText}>{item.unreadCount > 99 ? '99+' : item.unreadCount}</Text>
                       </View>
                     )}

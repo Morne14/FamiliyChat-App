@@ -40,7 +40,8 @@ const Stack = createNativeStackNavigator();
 function TabNavigator() {
   const { colors } = useTheme();
   const conversations = useChatStore((s) => s.conversations);
-  const totalUnread = conversations.reduce((sum, c) => sum + (c.unreadCount || 0), 0);
+  // Muted chats don't count towards the tab badge (same rule as the app-icon badge and the desktop tray)
+  const totalUnread = conversations.reduce((sum, c) => sum + (c.isMuted ? 0 : (c.unreadCount || 0)), 0);
 
   return (
     <Tab.Navigator
