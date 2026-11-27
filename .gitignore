@@ -11,3 +11,6 @@ web-build/
 *.orig.*
 web-build/
 .env
+
+*.keystore
+*.jks

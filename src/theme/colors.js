@@ -66,3 +66,57 @@ export const colors = {
     statusViewed: '#53BDEB',
   },
 };
+
+// Colour themes. Each palette only overrides the brand-coloured parts of the base light/dark sets above, so every
+// screen picks it up through useTheme().colors with no per-screen work. `swatch` is the dot shown in Settings.
+// Midnight is always dark (its own full dark set); the others follow the Light / Dark / System choice.
+export const palettes = {
+  classic: { name: 'Classic green', swatch: '#075E54', light: {}, dark: {} },
+  ocean: {
+    name: 'Ocean', swatch: '#1E88E5',
+    light: { primary: '#0B3C5D', primaryLight: '#1E88E5', accent: '#1E88E5', accentLight: '#CFE6F7', chatBg: '#EAF2F8', bubbleOwn: '#CFE6F7',
+      headerBg: '#0B3C5D', tabBarActive: '#0B3C5D', online: '#1E88E5', tickRead: '#1E88E5', statusViewed: '#1E88E5' },
+    dark: { primary: '#4C9BE8', primaryLight: '#4C9BE8', accent: '#4C9BE8', accentLight: '#1F4E79', background: '#0E1A23', surface: '#15242F', surfaceAlt: '#1E3140',
+      chatBg: '#0A141C', bubbleOwn: '#1F4E79', bubbleOther: '#15242F', headerBg: '#12202B', border: '#1E3140', tabBar: '#12202B', tabBarActive: '#4C9BE8',
+      inputBg: '#15242F', searchBg: '#15242F', online: '#4C9BE8' },
+  },
+  sunset: {
+    name: 'Sunset', swatch: '#F26B3A',
+    light: { primary: '#C2410C', primaryLight: '#F26B3A', accent: '#F26B3A', accentLight: '#FFD9C2', chatBg: '#FFF4EC', bubbleOwn: '#FFD9C2',
+      headerBg: '#C2410C', tabBarActive: '#C2410C', online: '#F26B3A', tickRead: '#F26B3A', statusViewed: '#F26B3A' },
+    dark: { primary: '#FF8A5B', primaryLight: '#FF8A5B', accent: '#FF8A5B', accentLight: '#7A3416', background: '#1F130D', surface: '#2B1B13', surfaceAlt: '#38251B',
+      chatBg: '#1A100B', bubbleOwn: '#7A3416', bubbleOther: '#2B1B13', headerBg: '#2A1810', border: '#38251B', tabBar: '#2A1810', tabBarActive: '#FF8A5B',
+      inputBg: '#2B1B13', searchBg: '#2B1B13', online: '#FF8A5B' },
+  },
+  midnight: {
+    name: 'Midnight (always dark)', swatch: '#4C9BE8', forceDark: true,
+    light: {},
+    dark: { primary: '#4C9BE8', primaryLight: '#4C9BE8', accent: '#4C9BE8', accentLight: '#2B5278', background: '#0F1419', surface: '#1A222C', surfaceAlt: '#212B36',
+      chatBg: '#0F1419', bubbleOwn: '#2B5278', bubbleOther: '#212B36', headerBg: '#1A222C', border: '#212B36', tabBar: '#1A222C', tabBarActive: '#4C9BE8',
+      inputBg: '#1A222C', searchBg: '#212B36', online: '#4C9BE8', tickRead: '#4C9BE8', statusViewed: '#4C9BE8' },
+  },
+  violet: {
+    name: 'Violet', swatch: '#7C4DFF',
+    light: { primary: '#4C2A85', primaryLight: '#7C4DFF', accent: '#7C4DFF', accentLight: '#E3D8F6', chatBg: '#F5F1FB', bubbleOwn: '#E3D8F6',
+      headerBg: '#4C2A85', tabBarActive: '#4C2A85', online: '#7C4DFF', tickRead: '#7C4DFF', statusViewed: '#7C4DFF' },
+    dark: { primary: '#A07BFF', primaryLight: '#A07BFF', accent: '#A07BFF', accentLight: '#4A3485', background: '#171028', surface: '#21183A', surfaceAlt: '#2C2250',
+      chatBg: '#120D1F', bubbleOwn: '#4A3485', bubbleOther: '#21183A', headerBg: '#20183A', border: '#2C2250', tabBar: '#20183A', tabBarActive: '#A07BFF',
+      inputBg: '#21183A', searchBg: '#21183A', online: '#A07BFF' },
+  },
+  slate: {
+    name: 'Slate and mint', swatch: '#2BB59A',
+    light: { primary: '#263238', primaryLight: '#2BB59A', accent: '#2BB59A', accentLight: '#D5F0E8', chatBg: '#F3F6F6', bubbleOwn: '#D5F0E8',
+      headerBg: '#263238', tabBarActive: '#1E9E85', online: '#2BB59A', tickRead: '#2BB59A', statusViewed: '#2BB59A' },
+    dark: { primary: '#3CCFB0', primaryLight: '#3CCFB0', accent: '#3CCFB0', accentLight: '#1B5E50', background: '#121A1D', surface: '#1A2428', surfaceAlt: '#25343A',
+      chatBg: '#0D1416', bubbleOwn: '#1B5E50', bubbleOther: '#1A2428', headerBg: '#1A2428', border: '#25343A', tabBar: '#1A2428', tabBarActive: '#3CCFB0',
+      inputBg: '#1A2428', searchBg: '#1A2428', online: '#3CCFB0' },
+  },
+};
+
+export const paletteOrder = ['classic', 'ocean', 'sunset', 'midnight', 'violet', 'slate'];
+
+export const buildColors = (paletteId, isDark) => {
+  const base = isDark ? colors.dark : colors.light;
+  const p = palettes[paletteId] || palettes.classic;
+  return { ...base, ...(isDark ? p.dark : p.light) };
+};

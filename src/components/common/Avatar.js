@@ -1,7 +1,8 @@
 import React from 'react';
-import { View, Text, Image, StyleSheet } from 'react-native';
+import { View, Text, Image } from 'react-native';
 import { getInitials } from '../../utils/formatters';
 import { useTheme } from '../../contexts/ThemeContext';
+import { useSignedUrl } from '../../utils/media';
 
 const COLORS = ['#FF6B6B', '#4ECDC4', '#45B7D1', '#96CEB4', '#FFEAA7',
   '#DDA0DD', '#98D8C8', '#F7DC6F', '#82E0AA', '#F1948A'];
@@ -15,10 +16,11 @@ export default function Avatar({ uri, name = '', size = 48, style }) {
   const { isDark } = useTheme();
   const initials = getInitials(name);
   const bg = colorForName(name);
+  // Avatars live in a private bucket now, so the stored value is signed at render time
+  const signedUri = useSignedUrl(uri);
 
-  if (uri) {
-    const fullUri = uri.startsWith('http') ? uri : `${process.env.EXPO_PUBLIC_API_URL?.replace('/api', '') || 'http://localhost:3000'}${uri}`;
-    return <Image source={{ uri: fullUri }} style={[{ width: size, height: size, borderRadius: size / 2 }, style]} />;
+  if (uri && signedUri) {
+    return <Image source={{ uri: signedUri }} style={[{ width: size, height: size, borderRadius: size / 2 }, style]} />;
   }
 
   return (

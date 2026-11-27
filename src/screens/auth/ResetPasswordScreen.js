@@ -3,12 +3,13 @@ import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator, Alert,
 } from 'react-native';
-import { resetPassword } from '../../api/auth.api';
+import { supabase } from '../../lib/supabase';
+import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 
-export default function ResetPasswordScreen({ navigation, route }) {
+export default function ResetPasswordScreen() {
   const { colors } = useTheme();
-  const token = route.params?.token || '';
+  const { clearPasswordReset } = useAuth();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -18,12 +19,13 @@ export default function ResetPasswordScreen({ navigation, route }) {
     if (password !== confirmPassword) return Alert.alert('Error', 'Passwords do not match');
     setLoading(true);
     try {
-      await resetPassword({ token, password });
-      Alert.alert('Success', 'Password reset! Please log in.', [
-        { text: 'OK', onPress: () => navigation.navigate('Login') },
+      const { error } = await supabase.auth.updateUser({ password });
+      if (error) throw error;
+      Alert.alert('Password Updated', 'Your password has been reset. Please log in.', [
+        { text: 'OK', onPress: clearPasswordReset },
       ]);
     } catch (err) {
-      Alert.alert('Error', err.response?.data?.error || 'Invalid or expired link');
+      Alert.alert('Error', err.message || 'Invalid or expired link. Please request a new reset email.');
     } finally {
       setLoading(false);
     }
@@ -33,6 +35,7 @@ export default function ResetPasswordScreen({ navigation, route }) {
   return (
     <KeyboardAvoidingView style={s.container} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Text style={s.title}>Set New Password</Text>
+      <Text style={s.desc}>Choose a strong password for your FamilyChat account.</Text>
       <Text style={s.label}>New Password</Text>
       <TextInput style={s.input} value={password} onChangeText={setPassword}
         secureTextEntry placeholder="At least 8 characters"
@@ -49,8 +52,9 @@ export default function ResetPasswordScreen({ navigation, route }) {
 }
 
 const styles = (c) => StyleSheet.create({
-  container: { flex: 1, backgroundColor: c.background, padding: 24, paddingTop: Platform.OS === 'ios' ? 80 : 40 },
-  title: { fontSize: 26, fontWeight: '700', color: c.text, marginBottom: 24 },
+  container: { flex: 1, backgroundColor: c.background, padding: 24, paddingTop: Platform.OS === 'ios' ? 80 : 60 },
+  title: { fontSize: 26, fontWeight: '700', color: c.text, marginBottom: 8 },
+  desc: { fontSize: 15, color: c.textSecondary, marginBottom: 32, lineHeight: 22 },
   label: { fontSize: 13, fontWeight: '600', color: c.textSecondary, marginBottom: 6, marginTop: 16 },
   input: {
     backgroundColor: c.inputBg, borderWidth: 1, borderColor: c.border,

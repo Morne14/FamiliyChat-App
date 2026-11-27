@@ -1,14 +1,17 @@
+import { logError } from '../../utils/logger';
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
-  SafeAreaView, ScrollView, ActivityIndicator, Alert, Image,
+  ScrollView, ActivityIndicator, Alert, Image,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { updateProfile, updatePrivacy, updateNotificationSettings } from '../../api/user.api';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import Avatar from '../../components/common/Avatar';
+import { FEATURES } from '../../config';
 
 export default function EditProfileScreen({ navigation, route }) {
   const section = route.params?.section || 'profile';
@@ -40,22 +43,31 @@ export default function EditProfileScreen({ navigation, route }) {
   };
 
   const saveProfile = async () => {
+    if (!name.trim()) return Alert.alert('Name required', 'Please enter your name.');
     setLoading(true);
     try {
-      const updated = await updateProfile({ name, about, avatar });
+      const updated = await updateProfile({ name: name.trim(), about, avatar });
       updateUser(updated);
       navigation.goBack();
-    } catch { Alert.alert('Error', 'Failed to save'); }
+    } catch (e) {
+      logError('screens/profile/EditProfileScreen.js', e);
+      Alert.alert('Couldn’t save profile', e.message || 'Please try again.');
+    }
     setLoading(false);
   };
 
+  // These two used to log the failure and nothing else: the spinner just stopped, so a failed save
+  // looked identical to a successful one that never showed its "Saved" message.
   const savePrivacy = async () => {
     setLoading(true);
     try {
       const updated = await updatePrivacy(privacy);
       updateUser(updated);
       Alert.alert('Saved', 'Privacy settings updated');
-    } catch {}
+    } catch (e) {
+      logError('screens/profile/EditProfileScreen.js', e);
+      Alert.alert('Couldn’t save privacy settings', e.message || 'Please try again.');
+    }
     setLoading(false);
   };
 
@@ -65,7 +77,10 @@ export default function EditProfileScreen({ navigation, route }) {
       const updated = await updateNotificationSettings(notifications);
       updateUser(updated);
       Alert.alert('Saved', 'Notification settings updated');
-    } catch {}
+    } catch (e) {
+      logError('screens/profile/EditProfileScreen.js', e);
+      Alert.alert('Couldn’t save notification settings', e.message || 'Please try again.');
+    }
     setLoading(false);
   };
 
@@ -91,7 +106,7 @@ export default function EditProfileScreen({ navigation, route }) {
   return (
     <SafeAreaView style={s.container}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color={colors.headerText} />
         </TouchableOpacity>
         <Text style={s.headerTitle}>
@@ -148,7 +163,10 @@ export default function EditProfileScreen({ navigation, route }) {
           <View style={s.form}>
             {[
               { label: 'Message notifications', key: 'notifyMessages' },
-              { label: 'Call notifications', key: 'notifyCalls' },
+              // Calls have no media transport yet (see config.js FEATURES.calls) and
+              // the whole feature is hidden elsewhere in the app — showing a toggle
+              // for it here would just be a dead control that does nothing.
+              ...(FEATURES.calls ? [{ label: 'Call notifications', key: 'notifyCalls' }] : []),
               { label: 'Group notifications', key: 'notifyGroups' },
             ].map(({ label, key }) => (
               <TouchableOpacity key={key} style={s.toggleRow}
@@ -179,7 +197,7 @@ const styles = (c) => StyleSheet.create({
   avatarSection: { alignItems: 'center', padding: 24, position: 'relative' },
   avatarImg: { width: 90, height: 90, borderRadius: 45 },
   editOverlay: {
-    position: 'absolute', bottom: 24, right: '50%', marginRight: -45,
+    position: 'absolute', bottom: 24, left: '50%', marginLeft: -45,
     width: 90, height: 90, borderRadius: 45,
     alignItems: 'center', justifyContent: 'flex-end', paddingBottom: 8,
   },

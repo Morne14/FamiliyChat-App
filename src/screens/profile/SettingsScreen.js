@@ -1,15 +1,17 @@
 import React from 'react';
 import {
-  View, Text, TouchableOpacity, StyleSheet, SafeAreaView,
-  ScrollView, Switch, Alert,
+  View, Text, TouchableOpacity, StyleSheet,
+  ScrollView, Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
+import { palettes, paletteOrder } from '../../theme/colors';
 import { useAuth } from '../../contexts/AuthContext';
 import Avatar from '../../components/common/Avatar';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function SettingsScreen({ navigation }) {
-  const { colors, theme, changeTheme } = useTheme();
+  const { colors, theme, changeTheme, palette, changePalette } = useTheme();
   const { user, logout } = useAuth();
 
   const handleLogout = () => {
@@ -24,9 +26,17 @@ export default function SettingsScreen({ navigation }) {
       items: [
         { icon: 'person-outline', label: 'Edit Profile', onPress: () => navigation.navigate('EditProfile') },
         { icon: 'star-outline', label: 'Starred Messages', onPress: () => navigation.navigate('StarredMessages') },
+        { icon: 'key-outline', label: 'Change Password', onPress: () => navigation.navigate('ChangePassword') },
         { icon: 'shield-checkmark-outline', label: 'Privacy', onPress: () => navigation.navigate('EditProfile', { section: 'privacy' }) },
         { icon: 'notifications-outline', label: 'Notifications', onPress: () => navigation.navigate('EditProfile', { section: 'notifications' }) },
       ],
+    },
+    {
+      title: 'Colour theme',
+      items: paletteOrder.map((id) => ({
+        swatch: palettes[id].swatch, label: palettes[id].name, isTheme: true, value: palette === id,
+        onPress: () => changePalette(id),
+      })),
     },
     {
       title: 'Appearance',
@@ -51,6 +61,12 @@ export default function SettingsScreen({ navigation }) {
         { icon: 'people-outline', label: 'Manage Family', onPress: () => navigation.navigate('Admin') },
       ],
     }] : []),
+    {
+      title: 'Troubleshooting',
+      items: [
+        { icon: 'bug-outline', label: 'Debug Log', onPress: () => navigation.navigate('DebugLog') },
+      ],
+    },
     {
       items: [
         { icon: 'log-out-outline', label: 'Log Out', onPress: handleLogout, danger: true },
@@ -81,7 +97,11 @@ export default function SettingsScreen({ navigation }) {
               {section.items.map((item, ii) => (
                 <React.Fragment key={item.label}>
                   <TouchableOpacity style={s.item} onPress={item.onPress}>
-                    <Ionicons name={item.icon} size={22} color={item.danger ? colors.error : colors.primary} />
+                    {item.swatch ? (
+                      <View style={{ width: 22, height: 22, borderRadius: 11, backgroundColor: item.swatch, borderWidth: 1, borderColor: colors.border }} />
+                    ) : (
+                      <Ionicons name={item.icon} size={22} color={item.danger ? colors.error : colors.primary} />
+                    )}
                     <Text style={[s.itemLabel, item.danger && { color: colors.error }]}>{item.label}</Text>
                     {item.isTheme ? (
                       <View style={[s.radio, item.value && { borderColor: colors.accent }]}>
@@ -98,7 +118,7 @@ export default function SettingsScreen({ navigation }) {
           </View>
         ))}
 
-        <Text style={s.version}>FamilyChat v1.0.0</Text>
+        <Text style={s.version}>FamilyChat</Text>
       </ScrollView>
     </SafeAreaView>
   );

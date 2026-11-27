@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import {
   View, Text, TextInput, FlatList, TouchableOpacity,
-  StyleSheet, SafeAreaView, ActivityIndicator,
+  StyleSheet, ActivityIndicator,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { searchMessages } from '../../api/chat.api';
 import { formatMessageTime } from '../../utils/formatters';
 import { useDebounce } from '../../hooks/useDebounce';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function SearchChatScreen({ navigation, route }) {
   const { conversationId } = route.params;
@@ -20,14 +21,17 @@ export default function SearchChatScreen({ navigation, route }) {
   React.useEffect(() => {
     if (debouncedQuery.length < 2) { setResults([]); return; }
     setLoading(true);
-    searchMessages(conversationId, debouncedQuery).then(setResults).catch(() => {}).finally(() => setLoading(false));
+    searchMessages(conversationId, debouncedQuery)
+      .then((r) => setResults(Array.isArray(r) ? r : []))
+      .catch(() => setResults([]))
+      .finally(() => setLoading(false));
   }, [debouncedQuery]);
 
   const s = styles(colors);
   return (
     <SafeAreaView style={s.container}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()}>
           <Ionicons name="arrow-back" size={24} color={colors.headerText} />
         </TouchableOpacity>
         <TextInput
@@ -47,9 +51,9 @@ export default function SearchChatScreen({ navigation, route }) {
         data={results}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
-          <TouchableOpacity style={s.item}>
+          <TouchableOpacity style={s.item} onPress={() => navigation.goBack()}>
             <View style={s.itemInfo}>
-              <Text style={s.sender}>{item.sender.name}</Text>
+              <Text style={s.sender}>{item.sender?.name}</Text>
               <Text style={s.content} numberOfLines={2}>{item.content}</Text>
             </View>
             <Text style={s.time}>{formatMessageTime(item.createdAt)}</Text>

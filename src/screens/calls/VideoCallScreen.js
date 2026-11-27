@@ -1,14 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  View, Text, StyleSheet, TouchableOpacity, SafeAreaView,
+  View, Text, StyleSheet, TouchableOpacity,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useSocket } from '../../contexts/SocketContext';
-import { v4 as uuidv4 } from 'uuid';
+const uuidv4 = () => 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16); });
 import Avatar from '../../components/common/Avatar';
 
 export default function VideoCallScreen({ navigation, route }) {
-  const { conversationId, title, incomingCallId } = route.params || {};
+  const { conversationId, title, incomingCallId, callerId } = route.params || {};
   const { emit, on, off } = useSocket();
   const [status, setStatus] = useState(incomingCallId ? 'ringing' : 'calling');
   const [muted, setMuted] = useState(false);
@@ -41,9 +42,9 @@ export default function VideoCallScreen({ navigation, route }) {
     };
   }, []);
 
-  const hangUp = () => { emit('call_end', { callId }); navigation.goBack(); };
-  const accept = () => { emit('call_answer', { callId }); setStatus('connected'); timer.current = setInterval(() => setDuration((d) => d + 1), 1000); };
-  const reject = () => { emit('call_reject', { callId }); navigation.goBack(); };
+  const hangUp = () => { emit('call_end', { callId, callerId, calleeId: conversationId }); navigation.goBack(); };
+  const accept = () => { emit('call_answer', { callId, callerId }); setStatus('connected'); timer.current = setInterval(() => setDuration((d) => d + 1), 1000); };
+  const reject = () => { emit('call_reject', { callId, callerId }); navigation.goBack(); };
   const formatDur = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 
   return (

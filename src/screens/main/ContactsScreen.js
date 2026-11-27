@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  SafeAreaView, TextInput, ActivityIndicator,
+  TextInput, ActivityIndicator,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { searchUsers } from '../../api/user.api';
-import { getOrCreateDM } from '../../api/chat.api';
+import { getOrCreateDM, getOrCreateSaved } from '../../api/chat.api';
 import Avatar from '../../components/common/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { useDebounce } from '../../hooks/useDebounce';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function ContactsScreen({ navigation }) {
   const { colors } = useTheme();
@@ -28,9 +29,20 @@ export default function ContactsScreen({ navigation }) {
       const conv = await getOrCreateDM(userId);
       navigation.replace('Chat', { conversationId: conv.id, title: name });
     } catch (err) {
-      if (err.response?.status === 403) {
+      if (err.message?.includes('403') || err.code === 403) {
         alert('Contact not approved by admin. Ask your parent to approve this contact.');
+      } else {
+        alert(err.message || 'Could not start chat. Please try again.');
       }
+    }
+  };
+
+  const openSaved = async () => {
+    try {
+      const conv = await getOrCreateSaved();
+      navigation.replace('Chat', { conversationId: conv.id, title: 'Saved messages' });
+    } catch (err) {
+      alert(err.message || 'Could not open Saved messages. Please try again.');
     }
   };
 
@@ -38,7 +50,7 @@ export default function ContactsScreen({ navigation }) {
   return (
     <SafeAreaView style={s.container}>
       <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()} style={s.backBtn}>
           <Ionicons name="arrow-back" size={24} color={colors.headerText} />
         </TouchableOpacity>
         <Text style={s.headerTitle}>New Chat</Text>
@@ -56,6 +68,16 @@ export default function ContactsScreen({ navigation }) {
           autoFocus
         />
       </View>
+
+      <TouchableOpacity style={s.item} onPress={openSaved} accessibilityRole="button" accessibilityLabel="Saved messages, message yourself">
+        <View style={[s.savedIcon, { backgroundColor: colors.primary }]}>
+          <Ionicons name="bookmark" size={22} color="#fff" />
+        </View>
+        <View style={s.info}>
+          <Text style={s.name}>Saved messages</Text>
+          <Text style={s.about}>Message yourself: links, photos, notes</Text>
+        </View>
+      </TouchableOpacity>
 
       {loading && <ActivityIndicator style={{ marginTop: 20 }} color={colors.primary} />}
 
@@ -103,6 +125,7 @@ const styles = (c) => StyleSheet.create({
   },
   searchInput: { flex: 1, fontSize: 15 },
   item: { flexDirection: 'row', alignItems: 'center', padding: 14, gap: 12 },
+  savedIcon: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1 },
   name: { fontSize: 16, fontWeight: '600', color: c.text },
   about: { fontSize: 13, color: c.textSecondary, marginTop: 2 },

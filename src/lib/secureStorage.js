@@ -1,0 +1,92 @@
+import * as SecureStore from 'expo-secure-store';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { logInfo, logError } from '../utils/logger';
+
+// Supabase keeps the login session (including the long-lived refresh token) in whatever storage it is given.
+// AsyncStorage is plain text on disk; this puts it in the Android Keystore-backed secure store instead.
+//
+// - SecureStore warns above ~2KB per value and a session JSON is bigger, so values are split into chunks.
+// - An existing login in the old AsyncStorage is moved over on first read, so nobody is logged out by the update.
+// - Login must NEVER depend on the keystore behaving: every secure operation has a time limit, and any failure or
+//   stall drops to AsyncStorage for the rest of the run instead of leaving the app stuck on a spinner.
+const CHUNK = 1800;
+const LIMIT_MS = 4000;
+let secureBroken = false;
+
+const safeKey = (k) => String(k).replace(/[^\w.-]/g, '_');
+
+const withLimit = (promise, what) => Promise.race([
+  promise,
+  new Promise((_, reject) => setTimeout(() => reject(new Error(`secure storage timed out: ${what}`)), LIMIT_MS)),
+]);
+
+const markBroken = (e, what) => {
+  if (!secureBroken) logError('lib/secureStorage.js', `falling back to AsyncStorage (${what}): ${e?.message || e}`);
+  secureBroken = true;
+};
+
+const readSecure = async (key) => {
+  const k = safeKey(key);
+  const n = await SecureStore.getItemAsync(`${k}.n`);
+  if (n == null) return null;
+  const count = parseInt(n, 10);
+  if (!Number.isFinite(count) || count < 1 || count > 50) return null;
+  let out = '';
+  for (let i = 0; i < count; i += 1) {
+    const part = await SecureStore.getItemAsync(`${k}.${i}`);
+    if (part == null) return null; // incomplete write: treat as signed out rather than hand back a broken session
+    out += part;
+  }
+  return out;
+};
+
+const writeSecure = async (key, value) => {
+  const k = safeKey(key);
+  const text = String(value);
+  const prev = parseInt((await SecureStore.getItemAsync(`${k}.n`)) || '0', 10) || 0;
+  const parts = [];
+  for (let i = 0; i < text.length; i += CHUNK) parts.push(text.slice(i, i + CHUNK));
+  for (let i = 0; i < parts.length; i += 1) await SecureStore.setItemAsync(`${k}.${i}`, parts[i]);
+  await SecureStore.setItemAsync(`${k}.n`, String(parts.length));
+  for (let i = parts.length; i < Math.min(prev, 50); i += 1) await SecureStore.deleteItemAsync(`${k}.${i}`);
+};
+
+const removeSecure = async (key) => {
+  const k = safeKey(key);
+  const prev = Math.min(parseInt((await SecureStore.getItemAsync(`${k}.n`)) || '0', 10) || 0, 50);
+  for (let i = 0; i < prev; i += 1) await SecureStore.deleteItemAsync(`${k}.${i}`);
+  await SecureStore.deleteItemAsync(`${k}.n`);
+};
+
+export const secureStorage = {
+  async getItem(key) {
+    if (!secureBroken) {
+      try {
+        const v = await withLimit(readSecure(key), 'read');
+        if (v != null) return v;
+        const legacy = await AsyncStorage.getItem(key);
+        if (legacy != null) {
+          await withLimit(writeSecure(key, legacy), 'migrate');   // move an existing login over once…
+          await AsyncStorage.removeItem(key);                      // …and don't leave the plain-text copy behind
+          logInfo('lib/secureStorage.js', 'migrated existing session to secure storage');
+        }
+        return legacy;
+      } catch (e) {
+        markBroken(e, 'getItem');
+      }
+    }
+    return AsyncStorage.getItem(key);
+  },
+  async setItem(key, value) {
+    if (!secureBroken) {
+      try { await withLimit(writeSecure(key, value), 'write'); return; } catch (e) { markBroken(e, 'setItem'); }
+    }
+    await AsyncStorage.setItem(key, value);
+  },
+  async removeItem(key) {
+    if (!secureBroken) {
+      try { await withLimit(removeSecure(key), 'remove'); } catch (e) { markBroken(e, 'removeItem'); }
+    }
+    await AsyncStorage.removeItem(key);
+  },
+};

@@ -1,55 +1,124 @@
+import { logError } from '../../utils/logger';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
-  View, FlatList, StyleSheet, SafeAreaView, KeyboardAvoidingView,
-  Platform, ActivityIndicator, TouchableOpacity, Text,
+  View, FlatList, StyleSheet, KeyboardAvoidingView,
+  Platform, ActivityIndicator, TouchableOpacity, Text, Alert,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSocket } from '../../contexts/SocketContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatStore } from '../../store';
-import { getMessages, markRead } from '../../api/chat.api';
+import { getMessages, markRead, getConversation, getPinnedMessages, unpinMessage } from '../../api/chat.api';
 import MessageBubble from '../../components/chat/MessageBubble';
 import MessageInput from '../../components/chat/MessageInput';
 import Avatar from '../../components/common/Avatar';
 import { Ionicons } from '@expo/vector-icons';
-import { formatLastSeen } from '../../utils/formatters';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { formatLastSeen, formatDateSeparator, isSameDay, getMessagePreview } from '../../utils/formatters';
+import { FEATURES } from '../../config';
 
 export default function ChatScreen({ navigation, route }) {
   const { conversationId, title } = route.params;
   const { colors } = useTheme();
   const { user } = useAuth();
-  const { on, off, emit, onlineUsers } = useSocket();
-  const { messages, setMessages, addMessage, updateMessage, prependMessages, clearUnread, typingUsers } = useChatStore();
+  const { on, off, emit, onlineUsers, subscribeToConversation, unsubscribeFromConversation } = useSocket();
+  const { messages, setMessages, addMessage, updateMessage, prependMessages, clearUnread, setActiveConversation, typingUsers } = useChatStore();
   const flatListRef = useRef(null);
-  const [loading, setLoading] = useState(true);
+  // The list is INVERTED (newest message is index 0 and sits at the bottom by construction). Opening a chat is
+  // therefore always "at the latest message" with no scrollToEnd() timing games, which kept landing short whenever
+  // photos / link previews / voice notes changed height after the first layout.
+  const [showJump, setShowJump] = useState(false);
+  // Already opened this chat in this session? Show what we have immediately instead of a spinner; fresh data
+  // still loads behind it.
+  const [loading, setLoading] = useState(() => !(useChatStore.getState().messages[conversationId]?.length));
   const [loadingMore, setLoadingMore] = useState(false);
   const [hasMore, setHasMore] = useState(true);
   const [replyTo, setReplyTo] = useState(null);
   const [conversation, setConversation] = useState(null);
+  const [pinned, setPinned] = useState([]);
+  const [loadError, setLoadError] = useState(false);
+  const pinVersion = useChatStore((st) => st.pinVersion);
 
   const msgs = messages[conversationId] || [];
+  const inverted = React.useMemo(() => [...msgs].reverse(), [msgs]); // newest first
+  const newestId = msgs.length ? msgs[msgs.length - 1].id : null;
+  const newestIsOwn = msgs.length ? msgs[msgs.length - 1].senderId === user.id : false;
+  // After you send something, jump to it (even if you had scrolled up to read)
+  useEffect(() => {
+    if (newestIsOwn) flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+  }, [newestId, newestIsOwn]);
   const typing = typingUsers[conversationId] || [];
+
+  // Pinned messages: shown as a banner under the header (most recent pin), refreshed on open and after
+  // any pin from this screen. Pins by other people appear next time the chat is opened.
+  useEffect(() => {
+    let cancelled = false;
+    getPinnedMessages(conversationId)
+      .then((p) => { if (!cancelled) setPinned(Array.isArray(p) ? p : []); })
+      .catch((e) => logError('screens/main/ChatScreen.js:pins', e));
+    return () => { cancelled = true; };
+  }, [conversationId, pinVersion]);
+
+  const handlePinnedPress = () => {
+    const top = pinned[0];
+    if (!top) return;
+    Alert.alert(`Pinned by ${top.senderName || 'someone'}`, getMessagePreview(top) || `[${(top.type || 'message').toLowerCase()}]`, [
+      { text: 'Close', style: 'cancel' },
+      {
+        text: 'Unpin',
+        onPress: async () => {
+          try {
+            await unpinMessage(conversationId, top.id);
+            setPinned((p) => p.filter((x) => x.id !== top.id));
+          } catch (e) {
+            logError('screens/main/ChatScreen.js:unpin', e);
+            Alert.alert('Couldn’t unpin', e.message || 'Please try again.');
+          }
+        },
+      },
+    ]);
+  };
 
   const loadMessages = useCallback(async (cursor) => {
     try {
       const data = await getMessages(conversationId, cursor);
       if (!cursor) {
         setMessages(conversationId, data);
+        // Bulk-mark all received messages as read on the server so
+        // the unread badge clears permanently (not just locally).
+        const unreadIds = data
+          .filter((m) => m.senderId !== user.id)
+          .map((m) => m.id);
+        if (unreadIds.length > 0) {
+          markRead(conversationId, unreadIds).catch(() => {});
+        }
       } else {
         prependMessages(conversationId, data);
       }
       setHasMore(data.length === 40);
+      setLoadError(false);
       return data;
-    } catch {}
+    } catch (e) {
+      logError('screens/main/ChatScreen.js', e);
+      if (!cursor) setLoadError(true); // a failed first load used to look exactly like an empty chat
+    }
   }, [conversationId]);
 
   useEffect(() => {
-    loadMessages().then(() => setLoading(false));
-    emit('join_conversation', { conversationId });
+    // Mark this conversation as active so badge doesn't increment while viewing
+    setActiveConversation(conversationId);
     clearUnread(conversationId);
+    loadMessages().then(() => setLoading(false));
+    // Conversation metadata drives the header status AND whether sender names are
+    // shown on messages. This was never fetched, so both were permanently blank.
+    getConversation(conversationId).then(setConversation).catch(() => {});
+    emit('join_conversation', { conversationId });
+    subscribeToConversation(conversationId);
 
     return () => {
+      setActiveConversation(null);
       emit('leave_conversation', { conversationId });
+      // Keep channel subscribed so ChatsScreen still gets live updates via dispatch
     };
   }, [conversationId]);
 
@@ -61,7 +130,6 @@ export default function ChatScreen({ navigation, route }) {
         markRead(conversationId, [msg.id]).catch(() => {});
         emit('mark_delivered', { messageIds: [msg.id] });
       }
-      setTimeout(() => flatListRef.current?.scrollToEnd({ animated: true }), 100);
     };
 
     const handleDeleted = ({ messageId, forEveryone }) => {
@@ -70,10 +138,37 @@ export default function ChatScreen({ navigation, route }) {
       }
     };
 
-    const handleRead = ({ userId, messageIds }) => {
-      if (userId !== user.id) {
-        messageIds.forEach((id) => updateMessage(conversationId, id, { _read: true }));
-      }
+    const handleEdited = ({ messageId, conversationId: cid, content }) => {
+      if (cid && cid !== conversationId) return;
+      updateMessage(conversationId, messageId, { content });
+    };
+
+    // Someone reacted elsewhere — refetch just enough to pick up the new reaction set
+    const handleReaction = async ({ messageId }) => {
+      const known = (useChatStore.getState().messages[conversationId] || []);
+      if (!known.some((m) => m.id === messageId)) return;
+      try {
+        const fresh = await getMessages(conversationId, null, 40);
+        const updated = fresh.find((m) => m.id === messageId);
+        if (updated) updateMessage(conversationId, messageId, { reactions: updated.reactions || [] });
+      } catch (e) { logError('screens/main/ChatScreen.js', e); }
+    };
+
+    // A read receipt landed on one of my own messages. _read depends on ALL other
+    // participants having read it (group semantics), which only the server can
+    // compute correctly, so refetch rather than blindly flip the flag locally —
+    // same approach as handleReaction above. This was previously dead: nothing
+    // ever dispatched 'messages_read', and MessageStatus wasn't even in the
+    // realtime publication, so sent messages never showed as read.
+    const handleReadStatus = async ({ messageId }) => {
+      const known = (useChatStore.getState().messages[conversationId] || []);
+      const msg = known.find((m) => m.id === messageId);
+      if (!msg || msg.senderId !== user.id) return;
+      try {
+        const fresh = await getMessages(conversationId, null, 40);
+        const updated = fresh.find((m) => m.id === messageId);
+        if (updated) updateMessage(conversationId, messageId, { _read: updated._read });
+      } catch (e) { logError('screens/main/ChatScreen.js', e); }
     };
 
     const handleTyping = ({ userId: uid, conversationId: cid, name }) => {
@@ -82,15 +177,22 @@ export default function ChatScreen({ navigation, route }) {
       setTimeout(() => useChatStore.getState().setTyping(conversationId, uid, name, false), 3000);
     };
 
+    const handleResync = () => { loadMessages(); };
+    on('resync', handleResync);
     on('new_message', handleNew);
     on('message_deleted', handleDeleted);
-    on('messages_read', handleRead);
+    on('message_edited', handleEdited);
+    on('reaction_changed', handleReaction);
+    on('read_status_changed', handleReadStatus);
     on('typing', handleTyping);
 
     return () => {
+      off('resync', handleResync);
       off('new_message', handleNew);
       off('message_deleted', handleDeleted);
-      off('messages_read', handleRead);
+      off('message_edited', handleEdited);
+      off('reaction_changed', handleReaction);
+      off('read_status_changed', handleReadStatus);
       off('typing', handleTyping);
     };
   }, [conversationId, user.id]);
@@ -102,67 +204,150 @@ export default function ChatScreen({ navigation, route }) {
     setLoadingMore(false);
   };
 
-  const otherUser = conversation?.participants?.find((p) => p.userId !== user.id)?.user;
-  const isOnline = otherUser && onlineUsers.has(otherUser.id);
+  // Older messages load when the user reaches the far (visual top) end of the inverted list (onEndReached).
+  // The jump-to-latest button shows once you've scrolled away from the newest message.
+  const handleScroll = ({ nativeEvent }) => {
+    const near = nativeEvent.contentOffset.y < 150;
+    if (showJump === near) setShowJump(!near);
+  };
+
+  const jumpToLatest = () => {
+    setShowJump(false);
+    flatListRef.current?.scrollToOffset({ offset: 0, animated: true });
+  };
+
+  const isGroup = !!conversation?.isGroup;
+  // Only a one-to-one chat has a single "other user"; for a group this used to pick an arbitrary member
+  // and the header showed THEIR last-seen under the group's name.
+  const otherUser = isGroup ? null : conversation?.participants?.find((p) => p.userId !== user.id)?.user;
+  // A hidden last-seen also hides the live "online" dot (and formatLastSeen(null) would say "online").
+  const isOnline = otherUser && !otherUser.lastSeenHidden && onlineUsers.has(otherUser.id);
+  // route.params.title isn't always the right display name — e.g. a
+  // notification tap only has the *sender's* name to pass (push payloads
+  // don't include the group name), which is wrong for a group chat. Once the
+  // real conversation loads, prefer its actual name/avatar over whatever the
+  // caller guessed.
+  const displayTitle = isGroup ? (conversation.name || title) : (otherUser?.name || title);
+  const displayAvatar = isGroup ? conversation?.icon : otherUser?.avatar;
 
   const s = styles(colors);
   return (
     <SafeAreaView style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={s.backBtn}>
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()} style={s.backBtn}>
           <Ionicons name="arrow-back" size={24} color={colors.headerText} />
         </TouchableOpacity>
         <TouchableOpacity
           style={s.headerInfo}
           onPress={() => navigation.navigate('GroupInfo', { conversationId })}
         >
-          <Avatar name={title} size={38} />
+          <Avatar uri={displayAvatar} name={displayTitle} size={38} />
           <View style={s.headerText}>
-            <Text style={s.headerName} numberOfLines={1}>{title}</Text>
+            <Text style={s.headerName} numberOfLines={1}>{displayTitle}</Text>
             <Text style={s.headerStatus}>
-              {isOnline ? 'online' : otherUser ? formatLastSeen(otherUser.lastSeen) : ''}
+              {isGroup
+                ? (conversation?.participants?.length === 1 && conversation?.name === 'Saved messages'
+                  ? 'Just you · private notes'
+                  : `${conversation?.participants?.length || 0} members`)
+                : isOnline ? 'online' : otherUser && !otherUser.lastSeenHidden ? formatLastSeen(otherUser.lastSeen) : ''}
             </Text>
           </View>
         </TouchableOpacity>
         <View style={s.headerActions}>
-          <TouchableOpacity style={s.iconBtn}
-            onPress={() => navigation.navigate('VoiceCall', { conversationId, title })}>
-            <Ionicons name="call-outline" size={22} color={colors.headerText} />
-          </TouchableOpacity>
-          <TouchableOpacity style={s.iconBtn}
-            onPress={() => navigation.navigate('VideoCall', { conversationId, title })}>
-            <Ionicons name="videocam-outline" size={22} color={colors.headerText} />
-          </TouchableOpacity>
-          <TouchableOpacity style={s.iconBtn}
+          {FEATURES.calls && (
+            <>
+              <TouchableOpacity style={s.iconBtn}
+                onPress={() => navigation.navigate('VoiceCall', { conversationId, title })}>
+                <Ionicons name="call-outline" size={22} color={colors.headerText} />
+              </TouchableOpacity>
+              <TouchableOpacity style={s.iconBtn}
+                onPress={() => navigation.navigate('VideoCall', { conversationId, title })}>
+                <Ionicons name="videocam-outline" size={22} color={colors.headerText} />
+              </TouchableOpacity>
+            </>
+          )}
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Search in chat" style={s.iconBtn}
             onPress={() => navigation.navigate('SearchChat', { conversationId })}>
             <Ionicons name="search-outline" size={22} color={colors.headerText} />
           </TouchableOpacity>
         </View>
       </View>
 
+      {pinned.length > 0 && (
+        <TouchableOpacity style={s.pinBar} onPress={handlePinnedPress} activeOpacity={0.8}>
+          <Ionicons name="pin" size={16} color={colors.accent} />
+          <Text style={s.pinText} numberOfLines={1}>
+            {getMessagePreview(pinned[0]) || `[${(pinned[0].type || 'message').toLowerCase()}]`}
+          </Text>
+          {pinned.length > 1 && <Text style={s.pinCount}>{pinned.length}</Text>}
+        </TouchableOpacity>
+      )}
+
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
         <View style={[s.chatBg, { flex: 1 }]}>
           {loading ? (
             <ActivityIndicator style={{ flex: 1 }} color={colors.primary} />
+          ) : loadError && msgs.length === 0 ? (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+              <Text style={{ color: colors.textSecondary, textAlign: 'center', marginBottom: 14 }}>
+                Couldn’t load this chat. Check your connection and try again.
+              </Text>
+              <TouchableOpacity
+                accessibilityRole="button" accessibilityLabel="Retry loading messages"
+                style={{ backgroundColor: colors.primary, paddingHorizontal: 26, paddingVertical: 10, borderRadius: 20 }}
+                onPress={() => { setLoading(true); loadMessages().finally(() => setLoading(false)); }}
+              >
+                <Text style={{ color: '#fff', fontWeight: '600' }}>Retry</Text>
+              </TouchableOpacity>
+            </View>
           ) : (
             <FlatList
               ref={flatListRef}
-              data={msgs}
+              inverted
+              data={inverted}
               keyExtractor={(item) => item.id}
-              renderItem={({ item }) => (
-                <MessageBubble
-                  message={item}
-                  isOwn={item.senderId === user.id}
-                  onReply={() => setReplyTo(item)}
-                />
-              )}
-              onEndReached={loadMore}
-              onEndReachedThreshold={0.1}
-              ListHeaderComponent={loadingMore ? <ActivityIndicator color={colors.primary} style={{ padding: 8 }} /> : null}
-              onContentSizeChange={() => flatListRef.current?.scrollToEnd({ animated: false })}
+              initialNumToRender={20}
+              windowSize={11}
+              renderItem={({ item, index }) => {
+                const older = index < inverted.length - 1 ? inverted[index + 1] : null; // the message above this one
+                const showDate = !older || !isSameDay(older.createdAt, item.createdAt);
+                const isOwn = item.senderId === user.id;
+                // In groups, label the first message of each consecutive run from someone else
+                const showSender = isGroup && !isOwn
+                  && (showDate || !older || older.senderId !== item.senderId);
+                return (
+                  <>
+                    <MessageBubble
+                      message={item}
+                      isOwn={isOwn}
+                      currentUserId={user.id}
+                      showSender={showSender}
+                      onReply={() => setReplyTo(item)}
+                    />
+                    {showDate && (
+                      <View style={s.dateSeparator}>
+                        <Text style={s.dateSeparatorText}>{formatDateSeparator(item.createdAt)}</Text>
+                      </View>
+                    )}
+                  </>
+                );
+              }}
+              onScroll={handleScroll}
+              scrollEventThrottle={32}
+              onEndReached={() => { if (!loading) loadMore(); }}
+              onEndReachedThreshold={0.4}
+              // keep the newest message in view when a new one arrives while you're at the bottom
+              maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 120 }}
+              ListFooterComponent={loadingMore ? <ActivityIndicator color={colors.primary} style={{ padding: 8 }} /> : null}
               contentContainerStyle={{ padding: 8 }}
             />
+          )}
+
+          {showJump && (
+            <TouchableOpacity style={s.jumpBtn} onPress={jumpToLatest} activeOpacity={0.85}>
+              <Ionicons name="chevron-down" size={22} color="#fff" />
+            </TouchableOpacity>
           )}
 
           {typing.length > 0 && (
@@ -186,6 +371,16 @@ export default function ChatScreen({ navigation, route }) {
 
 const styles = (c) => StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
+  pinBar: {
+    flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 14, paddingVertical: 8,
+    backgroundColor: c.surface, borderBottomWidth: 1, borderBottomColor: c.border,
+  },
+  pinText: { flex: 1, fontSize: 13, color: c.text },
+  jumpBtn: {
+    position: 'absolute', right: 14, bottom: 14, width: 40, height: 40, borderRadius: 20,
+    backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', elevation: 4,
+  },
+  pinCount: { fontSize: 12, color: c.textTertiary, fontWeight: '600' },
   header: {
     backgroundColor: c.headerBg,
     flexDirection: 'row', alignItems: 'center',
@@ -199,6 +394,12 @@ const styles = (c) => StyleSheet.create({
   headerActions: { flexDirection: 'row' },
   iconBtn: { padding: 8 },
   chatBg: { backgroundColor: c.chatBg },
+  dateSeparator: { alignSelf: 'center', marginVertical: 10 },
+  dateSeparatorText: {
+    fontSize: 12, fontWeight: '600', color: c.textSecondary,
+    backgroundColor: c.bubbleOther, overflow: 'hidden',
+    borderRadius: 10, paddingHorizontal: 12, paddingVertical: 5,
+  },
   typingBubble: {
     position: 'absolute', bottom: 0, left: 12,
     backgroundColor: c.bubbleOther, borderRadius: 16,

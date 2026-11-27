@@ -1,17 +1,22 @@
+import { logError } from '../../utils/logger';
 import React, { useEffect, useCallback } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity, StyleSheet,
-  SafeAreaView, TextInput, ActivityIndicator,
+  TextInput, ActivityIndicator, Alert,
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSocket } from '../../contexts/SocketContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatStore } from '../../store';
-import { getConversations } from '../../api/chat.api';
+import {
+  getConversations, muteConversation, unmuteConversation,
+  archiveConversation, unarchiveConversation, deleteConversation, blockUser,
+} from '../../api/chat.api';
 import Avatar from '../../components/common/Avatar';
 import { formatConversationTime, getMessagePreview } from '../../utils/formatters';
 import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function ChatsScreen({ navigation }) {
   const { colors } = useTheme();
@@ -20,12 +25,13 @@ export default function ChatsScreen({ navigation }) {
   const { conversations, setConversations, addMessage, updateConversation } = useChatStore();
   const [search, setSearch] = React.useState('');
   const [loading, setLoading] = React.useState(true);
+  const [showArchived, setShowArchived] = React.useState(false);
 
   const loadConversations = useCallback(async () => {
     try {
       const data = await getConversations();
       setConversations(data);
-    } catch {}
+    } catch (e) { logError('screens/main/ChatsScreen.js', e); }
     setLoading(false);
   }, []);
 
@@ -34,6 +40,9 @@ export default function ChatsScreen({ navigation }) {
   useEffect(() => {
     const handleNew = (msg) => {
       if (msg.senderId !== user.id) {
+        // First message of a brand-new chat or group: it isn't in the list yet, so fetch the list
+        const known = useChatStore.getState().conversations.some((c) => c.id === msg.conversationId);
+        if (!known) { loadConversations(); return; }
         addMessage(msg.conversationId, msg);
       }
     };
@@ -41,12 +50,82 @@ export default function ChatsScreen({ navigation }) {
     return () => off('new_message', handleNew);
   }, []);
 
-  const filtered = search
+  const archivedCount = conversations.filter((c) => c.isArchived).length;
+
+  const filtered = (search
     ? conversations.filter((c) => {
         const name = c.isGroup ? c.name : c.participants?.find((p) => p.userId !== user.id)?.user?.name;
         return name?.toLowerCase().includes(search.toLowerCase());
       })
-    : conversations;
+    : conversations
+  // Archived chats are hidden behind the "Archived" row unless it's expanded (or searching)
+  ).filter((c) => (showArchived || search ? true : !c.isArchived));
+
+  // Long-press a chat for mute / archive / delete / block
+  const handleLongPress = (conv, name) => {
+    const muted = !!conv.isMuted;
+    const archived = !!conv.isArchived;
+    const other = !conv.isGroup ? conv.participants?.find((p) => p.userId !== user.id) : null;
+
+    const act = async (fn, optimistic) => {
+      try {
+        await fn();
+        if (optimistic) optimistic();
+      } catch (err) {
+        Alert.alert('Error', err.message || 'Action failed');
+      }
+    };
+
+    const options = [
+      {
+        text: muted ? 'Unmute notifications' : 'Mute notifications',
+        onPress: () => act(
+          () => (muted ? unmuteConversation(conv.id) : muteConversation(conv.id, null)),
+          () => updateConversation(conv.id, { isMuted: !muted })
+        ),
+      },
+      {
+        text: archived ? 'Unarchive chat' : 'Archive chat',
+        onPress: () => act(
+          () => (archived ? unarchiveConversation(conv.id) : archiveConversation(conv.id)),
+          () => updateConversation(conv.id, { isArchived: !archived })
+        ),
+      },
+      {
+        text: conv.isGroup ? 'Exit group' : 'Delete chat',
+        style: 'destructive',
+        onPress: () => Alert.alert(
+          conv.isGroup ? 'Exit group' : 'Delete chat',
+          conv.isGroup
+            ? `Leave "${name}"? You will stop receiving its messages.`
+            : `Remove "${name}" from your chats? Messages stay for others.`,
+          [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: conv.isGroup ? 'Exit' : 'Delete', style: 'destructive',
+            onPress: () => act(() => deleteConversation(conv.id), loadConversations),
+          },
+        ]),
+      },
+    ];
+
+    if (other) {
+      options.push({
+        text: `Block ${other.user?.name || 'contact'}`,
+        style: 'destructive',
+        onPress: () => Alert.alert('Block contact', `${other.user?.name || 'This person'} will no longer be able to message you.`, [
+          { text: 'Cancel', style: 'cancel' },
+          {
+            text: 'Block', style: 'destructive',
+            onPress: () => act(() => blockUser(other.userId), () =>
+              Alert.alert('Blocked', `${other.user?.name || 'Contact'} has been blocked.`)),
+          },
+        ]),
+      });
+    }
+
+    Alert.alert(name || 'Chat', null, [...options, { text: 'Cancel', style: 'cancel' }]);
+  };
 
   const getConvDisplay = (conv) => {
     if (conv.isGroup) return { name: conv.name, avatar: conv.icon };
@@ -60,10 +139,10 @@ export default function ChatsScreen({ navigation }) {
       <View style={s.header}>
         <Text style={s.headerTitle}>FamilyChat</Text>
         <View style={s.headerActions}>
-          <TouchableOpacity onPress={() => navigation.navigate('Contacts')} style={s.iconBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="New chat" onPress={() => navigation.navigate('Contacts')} style={s.iconBtn}>
             <Ionicons name="person-add-outline" size={22} color={colors.headerText} />
           </TouchableOpacity>
-          <TouchableOpacity onPress={() => navigation.navigate('NewGroup')} style={s.iconBtn}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="New group" onPress={() => navigation.navigate('NewGroup')} style={s.iconBtn}>
             <Ionicons name="people-outline" size={22} color={colors.headerText} />
           </TouchableOpacity>
         </View>
@@ -93,6 +172,16 @@ export default function ChatsScreen({ navigation }) {
         <FlatList
           data={filtered}
           keyExtractor={(item) => item.id}
+          ListHeaderComponent={
+            archivedCount > 0 && !search ? (
+              <TouchableOpacity style={s.archivedRow} onPress={() => setShowArchived((v) => !v)}>
+                <Ionicons name="archive-outline" size={20} color={colors.primary} />
+                <Text style={s.archivedText}>Archived</Text>
+                <Text style={s.archivedCount}>{archivedCount}</Text>
+                <Ionicons name={showArchived ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textTertiary} />
+              </TouchableOpacity>
+            ) : null
+          }
           renderItem={({ item }) => {
             const { name, avatar } = getConvDisplay(item);
             const preview = getMessagePreview(item.lastMessage);
@@ -100,6 +189,7 @@ export default function ChatsScreen({ navigation }) {
               <TouchableOpacity
                 style={s.item}
                 onPress={() => navigation.navigate('Chat', { conversationId: item.id, title: name })}
+                onLongPress={() => handleLongPress(item, name)}
               >
                 <Avatar uri={avatar} name={name} size={52} />
                 <View style={s.itemContent}>
@@ -150,6 +240,13 @@ const styles = (c) => StyleSheet.create({
   itemTime: { fontSize: 12, color: c.textTertiary, marginLeft: 8 },
   itemPreview: { fontSize: 14, color: c.textSecondary, flex: 1 },
   separator: { height: 1, backgroundColor: c.border, marginLeft: 80 },
+  archivedRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 12,
+    paddingHorizontal: 16, paddingVertical: 14,
+    borderBottomWidth: 1, borderBottomColor: c.border,
+  },
+  archivedText: { flex: 1, fontSize: 15, color: c.text },
+  archivedCount: { fontSize: 13, fontWeight: '600', color: c.textSecondary },
   badge: {
     backgroundColor: c.accent, borderRadius: 12, minWidth: 22,
     height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5,

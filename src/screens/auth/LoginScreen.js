@@ -20,7 +20,7 @@ export default function LoginScreen({ navigation }) {
     try {
       await login({ email: email.trim().toLowerCase(), password });
     } catch (err) {
-      Alert.alert('Login Failed', err.response?.data?.error || 'Something went wrong');
+      Alert.alert('Login Failed', err.message || 'Something went wrong');
     } finally {
       setLoading(false);
     }

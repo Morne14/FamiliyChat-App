@@ -1,27 +1,52 @@
-import React, { useState, useRef, useCallback } from 'react';
+import React, { useState, useRef, useCallback, useEffect } from 'react';
 import {
   View, TextInput, TouchableOpacity, StyleSheet, Alert,
-  ActivityIndicator, Text, Animated, Platform,
+  ActivityIndicator, Text, Platform,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Audio } from 'expo-av';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useTheme } from '../../contexts/ThemeContext';
-import { sendMessage } from '../../api/chat.api';
+import { sendOptimistic } from '../../utils/outbox';
 import { useChatStore } from '../../store';
 import { useAuth } from '../../contexts/AuthContext';
+import { useSocket } from '../../contexts/SocketContext';
+import { logError } from '../../utils/logger';
+
+// Some Android content providers don't report a mimeType for gallery picks (a
+// known expo-image-picker gap). Falling back to a hardcoded 'image/jpeg' in that
+// case mislabels GIFs/PNGs/WEBPs — the file's real bytes are a GIF but the server
+// is told it's a JPEG, which can stop it from animating. Derive the mimeType from
+// the file extension instead, so only a genuinely unknown extension falls back.
+const EXT_MIME_MAP = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif',
+  webp: 'image/webp', heic: 'image/heic', bmp: 'image/bmp',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+};
+const mimeFromName = (name, fallback) => {
+  const ext = name?.includes('.') ? name.split('.').pop().toLowerCase() : null;
+  return (ext && EXT_MIME_MAP[ext]) || fallback;
+};
 
 export default function MessageInput({ conversationId, replyTo, onCancelReply, onTyping, onStopTyping }) {
   const { colors } = useTheme();
   const { user } = useAuth();
-  const { addMessage } = useChatStore();
+  const { broadcastToConversation } = useSocket();
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [recording, setRecording] = useState(null);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [showAttach, setShowAttach] = useState(false);
   const typingTimer = useRef(null);
+  const recordingRef = useRef(null);
+
+  // Leaving the chat mid-recording used to leave the recorder (and its 1s interval) running in the background.
+  useEffect(() => () => {
+    const r = recordingRef.current;
+    if (r) { clearInterval(r._timer); r.stopAndUnloadAsync().catch(() => {}); }
+    clearTimeout(typingTimer.current);
+  }, []);
 
   const handleTextChange = (val) => {
     setText(val);
@@ -30,55 +55,102 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
     typingTimer.current = setTimeout(() => onStopTyping?.(), 2000);
   };
 
-  const send = useCallback(async (payload) => {
-    setSending(true);
-    try {
-      const msg = await sendMessage(conversationId, payload);
-      addMessage(conversationId, msg);
-      setText('');
-      onCancelReply?.();
-    } catch (err) {
-      Alert.alert('Error', 'Failed to send message');
-    } finally {
-      setSending(false);
-    }
-  }, [conversationId]);
+  // The message shows in the chat straight away and the input clears; the upload + server call happen behind it
+  // (see utils/outbox.js). A failure leaves a "Not sent — Retry / Delete" bubble instead of a popup.
+  const send = useCallback((payload) => {
+    setText('');
+    onCancelReply?.();
+    sendOptimistic(conversationId, payload, { user, broadcast: broadcastToConversation });
+  }, [conversationId, user, broadcastToConversation]);
 
   const sendText = () => {
     if (!text.trim()) return;
-    send({ type: 'TEXT', content: text.trim(), replyToId: replyTo?.id });
+    send({ type: 'TEXT', content: text.trim(), replyToId: replyTo?.id, replyPreview: replyTo });
   };
 
   const pickImage = async () => {
     setShowAttach(false);
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
-      quality: 0.8,
-    });
-    if (!result.canceled) {
-      const asset = result.assets[0];
-      const type = asset.type === 'video' ? 'VIDEO' : 'IMAGE';
-      send({ type, media: { uri: asset.uri, mimeType: asset.mimeType, name: asset.fileName || 'media' } });
+    try {
+      // No requestMediaLibraryPermissionsAsync gate: the system photo picker needs no permission, and the
+      // gate meant one "Don't allow" blocked photo sending for good (the Alert it showed offered no way out).
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ImagePicker.MediaTypeOptions.All,
+        quality: 0.8,
+      });
+      if (!result.canceled) {
+        const asset = result.assets[0];
+        const isVideo = asset.type === 'video';
+        const type = isVideo ? 'VIDEO' : 'IMAGE';
+        // On Android asset.fileName is often null; derive from URI
+        const uriParts = asset.uri.split('/');
+        const fallbackName = uriParts[uriParts.length - 1] || (isVideo ? 'video.mp4' : 'photo.jpg');
+        const resolvedName = asset.fileName || fallbackName;
+        // Trust the picker's own mimeType when it gives one; only guess from the
+        // filename when it didn't (see mimeFromName above for why).
+        const mimeType = asset.mimeType || mimeFromName(resolvedName, isVideo ? 'video/mp4' : 'image/jpeg');
+        // Whatever the user had already typed becomes the caption, instead of
+        // being silently discarded when the message switches from TEXT to media.
+        const caption = text.trim();
+        send({
+          type,
+          content: caption || null,
+          media: { uri: asset.uri, mimeType, name: resolvedName },
+        });
+      }
+    } catch (e) {
+      // launchImageLibraryAsync can throw (OEM picker crash, no picker app, etc.) —
+      // previously this was unhandled, so the whole attempt failed with zero feedback.
+      logError('components/chat/MessageInput.js:pickImage', e);
+      Alert.alert('Error', e?.message || 'Could not open the photo library');
     }
   };
 
   const pickCamera = async () => {
     setShowAttach(false);
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') return Alert.alert('Permission needed', 'Camera access required');
-    const result = await ImagePicker.launchCameraAsync({ quality: 0.8 });
-    if (!result.canceled) {
-      const asset = result.assets[0];
-      send({ type: 'IMAGE', media: { uri: asset.uri, mimeType: 'image/jpeg', name: 'photo.jpg' } });
+    try {
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') return Alert.alert('Permission needed', 'Camera access required');
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+      if (!result.canceled) {
+        const asset = result.assets[0];
+        const caption = text.trim();
+        send({
+          type: 'IMAGE',
+          content: caption || null,
+          media: { uri: asset.uri, mimeType: 'image/jpeg', name: 'photo.jpg' },
+        });
+      }
+    } catch (e) {
+      // Same unhandled-rejection gap as pickImage — this is the most likely cause
+      // of "I take a photo and nothing happens": the camera activity threw and the
+      // failure vanished instead of reaching the user.
+      logError('components/chat/MessageInput.js:pickCamera', e);
+      Alert.alert('Error', e?.message || 'Could not take the photo. Please try again.');
     }
   };
 
   const pickDocument = async () => {
     setShowAttach(false);
-    const result = await DocumentPicker.getDocumentAsync({ type: '*/*' });
-    if (result.assets?.length) {
-      const doc = result.assets[0];
-      send({ type: 'FILE', content: doc.name, media: { uri: doc.uri, mimeType: doc.mimeType, name: doc.name } });
+    try {
+      const result = await DocumentPicker.getDocumentAsync({ type: '*/*' });
+      if (result.assets?.length) {
+        const doc = result.assets[0];
+        const mimeType = doc.mimeType || mimeFromName(doc.name, 'application/octet-stream');
+        // A GIF (or any image/video) picked via the Files app used to always become
+        // a type:'FILE' message — an inert row with no preview and no animation,
+        // indistinguishable from a PDF. Route it the same way the gallery picker does.
+        const isImage = mimeType.startsWith('image/');
+        const isVideo = mimeType.startsWith('video/');
+        const type = isImage ? 'IMAGE' : isVideo ? 'VIDEO' : 'FILE';
+        send({
+          type,
+          content: type === 'FILE' ? doc.name : null,
+          media: { uri: doc.uri, mimeType, name: doc.name },
+        });
+      }
+    } catch (e) {
+      logError('components/chat/MessageInput.js:pickDocument', e);
+      Alert.alert('Error', e?.message || 'Could not attach that file');
     }
   };
 
@@ -92,6 +164,7 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
         Audio.RecordingOptionsPresets.HIGH_QUALITY
       );
       setRecording(rec);
+      recordingRef.current = rec;
       setRecordingDuration(0);
       const timer = setInterval(() => setRecordingDuration((d) => d + 1), 1000);
       rec._timer = timer;
@@ -107,10 +180,11 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
       const status = await recording.getStatusAsync();
       const duration = Math.ceil((status.durationMillis || 0) / 1000);
       setRecording(null);
+      recordingRef.current = null;
       setRecordingDuration(0);
       await Audio.setAudioModeAsync({ allowsRecordingIOS: false });
       send({ type: 'VOICE', media: { uri, mimeType: 'audio/m4a', name: 'voice.m4a' }, content: `${duration}` });
-    } catch { setRecording(null); }
+    } catch { setRecording(null); recordingRef.current = null; }
   };
 
   const cancelRecording = async () => {
@@ -118,6 +192,7 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
     clearInterval(recording._timer);
     await recording.stopAndUnloadAsync().catch(() => {});
     setRecording(null);
+    recordingRef.current = null;
     setRecordingDuration(0);
   };
 
@@ -128,7 +203,7 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
         <View style={s.replyBar}>
           <View style={s.replyContent}>
             <Text style={s.replyLabel}>Replying to {replyTo.sender?.name}</Text>
-            <Text numberOfLines={1} style={s.replyText}>{replyTo.content || `[${replyTo.type}]`}</Text>
+            <Text numberOfLines={1} style={s.replyText}>{getMessagePreview(replyTo) || `[${replyTo.type}]`}</Text>
           </View>
           <TouchableOpacity onPress={onCancelReply} style={s.replyClose}>
             <Ionicons name="close" size={18} color={colors.icon} />
@@ -148,7 +223,7 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
         </View>
       ) : (
         <View style={s.inputRow}>
-          <TouchableOpacity style={s.attachBtn} onPress={() => setShowAttach((v) => !v)}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Attach a file or photo" style={s.attachBtn} onPress={() => setShowAttach((v) => !v)}>
             <Ionicons name="attach" size={22} color={colors.icon} />
           </TouchableOpacity>
           <TextInput
@@ -162,11 +237,11 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
             maxLength={4000}
           />
           {text.trim() ? (
-            <TouchableOpacity style={s.sendBtn} onPress={sendText} disabled={sending}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send message" style={s.sendBtn} onPress={sendText} disabled={sending}>
               {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={18} color="#fff" />}
             </TouchableOpacity>
           ) : (
-            <TouchableOpacity style={[s.sendBtn, { backgroundColor: colors.surfaceAlt }]} onPress={startRecording}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Record a voice message" style={[s.sendBtn, { backgroundColor: colors.surfaceAlt }]} onPress={startRecording}>
               <Ionicons name="mic" size={20} color={colors.icon} />
             </TouchableOpacity>
           )}

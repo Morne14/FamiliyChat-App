@@ -1,72 +1,110 @@
 import 'react-native-gesture-handler';
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, StyleSheet } from 'react-native';
+import React, { useEffect } from 'react';
+import { Platform } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as Notifications from 'expo-notifications';
 
-// ── Diagnostic: test Supabase init in a try/catch ──────────────────────────
-let _diagStatus = '⏳ Testing...';
-let _diagError = null;
+import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
+import { AuthProvider } from './src/contexts/AuthContext';
+import { SocketProvider } from './src/contexts/SocketContext';
+import RootNavigator from './src/navigation';
+import { navigationRef } from './src/navigation/navigationRef';
+import { initLogger, logError } from './src/utils/logger';
+import { useChatStore } from './src/store';
 
-function runDiag() {
-  try {
-    const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-    const { createClient } = require('@supabase/supabase-js');
-    const client = createClient(
-      'https://pzbgpvihuqdhsoseiqko.supabase.co',
-      'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB6YmdwdmlodXFkaHNvc2VpcWtvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2MjYxODYsImV4cCI6MjA5MjIwMjE4Nn0.VuAQDj-dLnvTLGRtB-3gjLX2ZvTQVOaXGJe03rrHX7M',
-      { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } }
-    );
-    _diagStatus = '✅ Supabase init OK\nauth: ' + typeof client.auth + '\nrealtime: ' + typeof client.realtime;
-  } catch (e) {
-    _diagStatus = '❌ Supabase init FAILED';
-    _diagError = String(e?.message || e) + '\n\n' + String(e?.stack || '').substring(0, 600);
-  }
+// Required: tells Expo how to handle notifications when app is in FOREGROUND.
+// Without this, notification banners never appear. This callback only fires
+// while the app is actually in the foreground (background/killed delivery is
+// handled entirely by the OS, no JS involved) — which is exactly when we can
+// tell whether the user is already looking at the conversation the push is
+// for, so this is also where WhatsApp-style suppression belongs: don't pop a
+// banner/sound for a message already on screen, but still let the badge and
+// the realtime channel update normally.
+Notifications.setNotificationHandler({
+  handleNotification: async (notification) => {
+    const pushedConversationId = notification.request.content.data?.conversationId;
+    const viewingSameConversation = pushedConversationId
+      && pushedConversationId === useChatStore.getState().activeConversationId;
+
+    return {
+      shouldShowAlert: !viewingSameConversation,
+      shouldPlaySound: !viewingSameConversation,
+      shouldSetBadge: true,
+    };
+  },
+});
+
+// Every message push includes data.conversationId (see push-trigger.sql) —
+// jumps straight to that chat instead of just opening the app to wherever it
+// last was, same as tapping a WhatsApp push.
+const openConversationFromNotification = (response) => {
+  const data = response?.notification?.request?.content?.data;
+  if (!data?.conversationId) return;
+  const title = response.notification.request.content.title || '';
+  // RootNavigator hasn't necessarily finished its auth check and mounted
+  // NavigationContainer yet (same race as the share-intent flow) — poll
+  // isReady() instead of assuming the ref is already live.
+  const tryNavigate = (attemptsLeft) => {
+    if (navigationRef.isReady()) {
+      navigationRef.navigate('Chat', { conversationId: data.conversationId, title });
+    } else if (attemptsLeft > 0) {
+      setTimeout(() => tryNavigate(attemptsLeft - 1), 300);
+    }
+  };
+  tryNavigate(15);
+};
+
+// Status-bar icons must contrast with the area behind them, which is the screen background: light icons on dark
+// themes, dark icons on light themes.
+function ThemedStatusBar() {
+  const { isDark } = useTheme();
+  return <StatusBar style={isDark ? 'light' : 'dark'} />;
 }
 
-runDiag();
-
 export default function App() {
-  const [log, setLog] = useState(_diagStatus);
-  const [err, setErr] = useState(_diagError);
-
   useEffect(() => {
-    // Also try an async auth call
-    (async () => {
-      try {
-        const AsyncStorage = require('@react-native-async-storage/async-storage').default;
-        const { createClient } = require('@supabase/supabase-js');
-        const client = createClient(
-          'https://pzbgpvihuqdhsoseiqko.supabase.co',
-          'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB6YmdwdmlodXFkaHNvc2VpcWtvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2MjYxODYsImV4cCI6MjA5MjIwMjE4Nn0.VuAQDj-dLnvTLGRtB-3gjLX2ZvTQVOaXGJe03rrHX7M',
-          { auth: { storage: AsyncStorage, autoRefreshToken: true, persistSession: true, detectSessionInUrl: false } }
-        );
-        const { data, error } = await client.auth.getSession();
-        if (error) {
-          setLog((l) => l + '\ngetSession error: ' + error.message);
-        } else {
-          setLog((l) => l + '\ngetSession OK, session: ' + (data.session ? 'exists' : 'null'));
-        }
-      } catch (e) {
-        setErr((prev) => (prev || '') + '\nasync error: ' + String(e?.message || e));
-      }
-    })();
+    // Capture errors on-device so they can be read from Settings → Debug Log
+    initLogger();
+
+    // Create Android notification channel (required for Android 8+)
+    if (Platform.OS === 'android') {
+      Notifications.setNotificationChannelAsync('default', {
+        name: 'FamilyChat Messages',
+        importance: Notifications.AndroidImportance.MAX,
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#25D366',
+        sound: 'default',
+      });
+    }
+
+    // Tapped a notification while the app process was already alive
+    // (foreground or backgrounded).
+    const sub = Notifications.addNotificationResponseReceivedListener(openConversationFromNotification);
+
+    // Tapping a notification is what launched the app (cold start) — the
+    // response that caused the launch isn't delivered to the listener above,
+    // it has to be asked for explicitly.
+    Notifications.getLastNotificationResponseAsync()
+      .then((response) => { if (response) openConversationFromNotification(response); })
+      .catch((e) => logError('App.js', e));
+
+    return () => sub.remove();
   }, []);
 
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <ScrollView style={s.container} contentContainerStyle={s.content}>
-        <Text style={s.title}>FamilyChat Diagnostic</Text>
-        <Text style={[s.status, { color: err ? '#ff5555' : '#55ff55' }]}>{log}</Text>
-        {err && <Text style={s.error}>{err}</Text>}
-      </ScrollView>
+      <SafeAreaProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <SocketProvider>
+              <RootNavigator />
+              <ThemedStatusBar />
+            </SocketProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
   );
 }
-
-const s = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#1a1a1a' },
-  content: { padding: 24, paddingTop: 60 },
-  title: { color: '#fff', fontSize: 20, fontWeight: 'bold', marginBottom: 20 },
-  status: { fontSize: 14, marginBottom: 12, lineHeight: 22 },
-  error: { color: '#ffcc00', fontSize: 12, fontFamily: 'monospace', lineHeight: 18 },
-});

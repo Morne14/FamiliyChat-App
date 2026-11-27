@@ -1,65 +1,116 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet, ActivityIndicator } from 'react-native';
 import { Audio } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { formatDuration } from '../../utils/formatters';
 
-const BASE_URL = process.env.EXPO_PUBLIC_API_URL?.replace('/api', '') || 'http://localhost:3000';
+const BAR_COUNT = 25;
+
+// Only one voice note may play at a time: starting another pauses whichever one is active.
+let stopActive = null;
 
 export default function VoiceNote({ uri, duration = 0, isOwn }) {
   const { colors } = useTheme();
-  const [sound, setSound] = useState(null);
+  const soundRef = useRef(null);
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   const [playing, setPlaying] = useState(false);
   const [loading, setLoading] = useState(false);
   const [position, setPosition] = useState(0);
   const [total, setTotal] = useState(duration * 1000);
 
-  const fullUri = uri?.startsWith('http') ? uri : `${BASE_URL}${uri}`;
+  // Deterministic waveform. This used to call Math.random() during render, so the
+  // bars re-rolled on every playback status update (~10x/sec) and visibly jittered.
+  const bars = useMemo(
+    () => Array.from({ length: BAR_COUNT }, (_, i) =>
+      Math.max(4, 6 + Math.sin(i * 0.8) * 8 + ((i * 37) % 11) * 0.55)),
+    []
+  );
 
-  useEffect(() => () => { sound?.unloadAsync(); }, [sound]);
+  // Drop the loaded sound if the source changes (e.g. a signed URL arrives late)
+  useEffect(() => {
+    return () => {
+      const s = soundRef.current;
+      soundRef.current = null;
+      s?.unloadAsync?.().catch(() => {});
+    };
+  }, [uri]);
+
+  const pauseMe = async () => {
+    try { await soundRef.current?.pauseAsync(); } catch {}
+    if (mounted.current) setPlaying(false);
+  };
+
+  const onStatus = (status) => {
+    if (!mounted.current || !status.isLoaded) return;
+    setPosition(status.positionMillis || 0);
+    if (status.durationMillis) setTotal(status.durationMillis);
+    if (status.didJustFinish) {
+      // The sound object stays parked at the end here. Reset the UI, and let
+      // togglePlay call replayAsync() so the next tap actually starts over.
+      setPlaying(false);
+      setPosition(0);
+    } else {
+      setPlaying(status.isPlaying);
+    }
+  };
 
   const togglePlay = async () => {
-    if (playing && sound) {
-      await sound.pauseAsync();
-      setPlaying(false);
-      return;
-    }
+    if (!uri || loading) return;
+    if (stopActive && stopActive !== pauseMe) stopActive();
+    stopActive = pauseMe;
+
+    const sound = soundRef.current;
 
     if (sound) {
-      await sound.playAsync();
-      setPlaying(true);
+      try {
+        const status = await sound.getStatusAsync();
+        if (!status.isLoaded) { soundRef.current = null; return togglePlay(); }
+
+        if (status.isPlaying) {
+          await sound.pauseAsync();
+          setPlaying(false);
+          return;
+        }
+
+        // Finished (or sitting at the very end): start from the beginning.
+        // playAsync() alone is a no-op at the end — this was the "play again" bug.
+        const atEnd = status.didJustFinish
+          || (status.durationMillis > 0 && status.positionMillis >= status.durationMillis - 60);
+
+        if (atEnd) await sound.replayAsync();
+        else await sound.playAsync();
+        setPlaying(true);
+      } catch {
+        soundRef.current = null;
+      }
       return;
     }
 
     setLoading(true);
     try {
       const { sound: s } = await Audio.Sound.createAsync(
-        { uri: fullUri },
-        { shouldPlay: true },
-        (status) => {
-          if (status.isLoaded) {
-            setPosition(status.positionMillis || 0);
-            setTotal(status.durationMillis || total);
-            if (status.didJustFinish) {
-              setPlaying(false);
-              setPosition(0);
-            }
-          }
-        }
+        { uri },
+        { shouldPlay: true, progressUpdateIntervalMillis: 100 },
+        onStatus
       );
-      setSound(s);
-      setPlaying(true);
-    } catch {}
-    setLoading(false);
+      soundRef.current = s;
+      if (mounted.current) setPlaying(true);
+    } catch {
+      if (mounted.current) setPlaying(false);
+    } finally {
+      if (mounted.current) setLoading(false);
+    }
   };
 
-  const progress = total > 0 ? position / total : 0;
+  const progress = total > 0 ? Math.min(1, position / total) : 0;
   const s = styles(colors, isOwn);
+  const shownSeconds = playing && position > 0 ? position / 1000 : (total ? total / 1000 : duration);
 
   return (
     <View style={s.container}>
-      <TouchableOpacity style={s.btn} onPress={togglePlay} disabled={loading}>
+      <TouchableOpacity style={s.btn} onPress={togglePlay} disabled={loading || !uri}>
         {loading ? (
           <ActivityIndicator size="small" color={isOwn ? colors.primary : colors.accent} />
         ) : (
@@ -68,21 +119,18 @@ export default function VoiceNote({ uri, duration = 0, isOwn }) {
       </TouchableOpacity>
 
       <View style={s.waveContainer}>
-        {Array.from({ length: 25 }).map((_, i) => {
-          const active = i / 25 <= progress;
-          const barHeight = 6 + Math.sin(i * 0.8) * 8 + Math.random() * 6;
+        {bars.map((h, i) => {
+          const active = i / BAR_COUNT <= progress;
           return (
             <View
               key={i}
-              style={[s.bar, { height: Math.max(4, barHeight), backgroundColor: active ? (isOwn ? colors.primary : colors.accent) : colors.border }]}
+              style={[s.bar, { height: h, backgroundColor: active ? (isOwn ? colors.primary : colors.accent) : colors.border }]}
             />
           );
         })}
       </View>
 
-      <Text style={s.duration}>
-        {playing ? formatDuration(position / 1000) : formatDuration(duration)}
-      </Text>
+      <Text style={s.duration}>{formatDuration(shownSeconds)}</Text>
     </View>
   );
 }

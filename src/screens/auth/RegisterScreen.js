@@ -37,9 +37,17 @@ export default function RegisterScreen({ navigation }) {
 
     setLoading(true);
     try {
-      await register({ name: name.trim(), email: email.trim().toLowerCase(), password, avatar });
+      const result = await register({ name: name.trim(), email: email.trim().toLowerCase(), password, avatar });
+      if (result?.needsConfirmation) {
+        Alert.alert(
+          'Check your email',
+          `We sent a confirmation link to ${email.trim().toLowerCase()}. Click it to activate your account, then log in.`,
+          [{ text: 'OK', onPress: () => navigation.navigate('Login') }]
+        );
+      }
+      // If no needsConfirmation, AuthContext already set the user and RootNavigator navigates automatically
     } catch (err) {
-      Alert.alert('Registration Failed', err.response?.data?.error || 'Something went wrong');
+      Alert.alert('Registration Failed', err.message || 'Something went wrong. Please try again.');
     } finally {
       setLoading(false);
     }

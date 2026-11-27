@@ -36,8 +36,29 @@ export const updateNotificationSettings = async ({ notifyMessages, notifyCalls, 
   });
 };
 
+// Stamps the current user's lastSeen. Called on login, on app foreground and when
+// backgrounding — without it "last seen" stays null forever and the chat header
+// shows nothing.
+export const updateLastSeen = async () => {
+  return rpc('fc_update_last_seen');
+};
+
 export const updatePushToken = async (pushToken) => {
   return rpc('fc_update_push_token', { p_token: pushToken });
+};
+
+// Admin-only. These replace the old /admin/* REST endpoints, which pointed at a
+// backend that no longer exists — every call threw "api.get is not a function".
+export const adminListUsers = async () => {
+  return rpc('fc_admin_list_users');
+};
+
+export const adminSetRole = async (userId, role) => {
+  return rpc('fc_admin_set_role', { p_user_id: userId, p_role: role });
+};
+
+export const adminSetActive = async (userId, isActive) => {
+  return rpc('fc_admin_set_active', { p_user_id: userId, p_active: isActive });
 };
 
 export const searchUsers = async (q) => {

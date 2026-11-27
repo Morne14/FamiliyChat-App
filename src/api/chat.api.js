@@ -10,6 +10,9 @@ export const getConversations = async () => {
   return rpc('fc_get_conversations');
 };
 
+// A private chat with yourself ("Saved messages") for links, photos and notes
+export const getOrCreateSaved = async () => rpc('fc_get_or_create_saved', {});
+
 export const getOrCreateDM = async (participantId) => {
   return rpc('fc_get_or_create_dm', { p_target_user_id: participantId });
 };
@@ -41,8 +44,13 @@ export const updateGroup = async (id, updates) => {
     p_conv_id: id,
     p_name: updates.name || null,
     p_icon: typeof iconUrl === 'string' ? iconUrl : null,
-    p_description: updates.description || null,
+    // null = leave unchanged, '' = clear (the server treats them differently)
+    p_description: updates.description ?? null,
   });
+};
+
+export const setGroupAdmin = async (id, userId, isAdmin) => {
+  return rpc('fc_set_group_admin', { p_conv_id: id, p_user_id: userId, p_admin: isAdmin });
 };
 
 export const addMembers = async (id, userIds) => {
@@ -73,16 +81,36 @@ export const getMessages = async (conversationId, cursor, limit = 40) => {
   });
 };
 
-export const sendMessage = async (conversationId, { type, content, replyToId, isForwarded, media }) => {
-  let mediaUrl = null;
-  let mediaType = null;
-  let mediaSize = null;
+export const sendMessage = async (conversationId, {
+  type, content, replyToId, isForwarded, media,
+  // Forwarding passes the already-uploaded media straight through — no re-upload.
+  mediaUrl: existingMediaUrl, mediaType: existingMediaType,
+  mediaSize: existingMediaSize, mediaDuration: existingMediaDuration,
+}) => {
+  let mediaUrl = existingMediaUrl || null;
+  let mediaType = existingMediaType || null;
+  let mediaSize = existingMediaSize || null;
 
   if (media?.uri) {
     const uid = (await supabase.auth.getUser()).data.user.id;
-    const ext = media.name?.split('.').pop() || 'bin';
+    // Share sheets often hand over wildcard/missing types ("image/*"); those stored as ".bin" files with a
+    // junk type that other phones couldn't open. Resolve to a real type from the file name, or by message type.
+    const rawMime = media.mimeType && !media.mimeType.includes('*') && media.mimeType !== 'application/octet-stream' ? media.mimeType : null;
+    const uriExt = (media.name || media.uri || '').split('?')[0].split('.').pop()?.toLowerCase();
+    const extMime = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', mp4: 'video/mp4', mov: 'video/quicktime', pdf: 'application/pdf' };
+    const mime = rawMime || extMime[uriExt] || (type === 'IMAGE' ? 'image/jpeg' : type === 'VIDEO' ? 'video/mp4' : 'application/octet-stream');
+    // Derive extension: prefer from filename, fallback to mimeType mapping
+    const mimeExtMap = {
+      'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png',
+      'image/gif': 'gif', 'image/webp': 'webp', 'image/heic': 'heic',
+      'video/mp4': 'mp4', 'video/quicktime': 'mov', 'video/webm': 'webm',
+      'audio/m4a': 'm4a', 'audio/mpeg': 'mp3', 'audio/aac': 'aac',
+      'application/pdf': 'pdf',
+    };
+    const nameExt = media.name?.includes('.') ? media.name.split('.').pop().toLowerCase() : null;
+    // Images are re-encoded as JPEG on upload, so name them accordingly
+    const ext = (type === 'IMAGE' && !/gif|webp/.test(mime)) ? 'jpg' : (nameExt || mimeExtMap[mime] || 'bin');
     const path = `messages/${uid}/${Date.now()}.${ext}`;
-    const mime = media.mimeType || 'application/octet-stream';
     mediaUrl = await uploadFile('familychat-media', path, media.uri, mime);
     mediaType = mime;
     mediaSize = media.fileSize || null;
@@ -95,7 +123,7 @@ export const sendMessage = async (conversationId, { type, content, replyToId, is
     p_media_url: mediaUrl,
     p_media_type: mediaType,
     p_media_size: mediaSize,
-    p_media_duration: media?.duration || null,
+    p_media_duration: media?.duration || existingMediaDuration || null,
     p_reply_to_id: replyToId || null,
     p_is_forwarded: isForwarded || false,
   });
@@ -107,6 +135,39 @@ export const markRead = async (conversationId, messageIds) => {
 
 export const deleteMessage = async (id, forEveryone = false) => {
   return rpc('fc_delete_message', { p_msg_id: id, p_for_everyone: forEveryone });
+};
+
+export const editMessage = async (id, content) => {
+  return rpc('fc_edit_message', { p_msg_id: id, p_content: content });
+};
+
+// Toggles the current user's reaction: same emoji removes it, a different one replaces it
+export const reactToMessage = async (id, emoji) => {
+  return rpc('fc_react_to_message', { p_msg_id: id, p_emoji: emoji });
+};
+
+export const archiveConversation = async (id) => {
+  return rpc('fc_archive_conversation', { p_conv_id: id });
+};
+
+export const unarchiveConversation = async (id) => {
+  return rpc('fc_unarchive_conversation', { p_conv_id: id });
+};
+
+export const deleteConversation = async (id) => {
+  return rpc('fc_delete_conversation', { p_conv_id: id });
+};
+
+export const blockUser = async (userId) => {
+  return rpc('fc_block_user', { p_user_id: userId });
+};
+
+export const unblockUser = async (userId) => {
+  return rpc('fc_unblock_user', { p_user_id: userId });
+};
+
+export const getBlockedUsers = async () => {
+  return rpc('fc_get_blocked_users');
 };
 
 export const starMessage = async (id) => {
@@ -123,4 +184,12 @@ export const searchMessages = async (conversationId, q) => {
 
 export const pinMessage = async (conversationId, messageId) => {
   return rpc('fc_pin_message', { p_conv_id: conversationId, p_msg_id: messageId });
+};
+
+export const unpinMessage = async (conversationId, messageId) => {
+  return rpc('fc_unpin_message', { p_conv_id: conversationId, p_msg_id: messageId });
+};
+
+export const getPinnedMessages = async (conversationId) => {
+  return rpc('fc_get_pinned_messages', { p_conv_id: conversationId });
 };
