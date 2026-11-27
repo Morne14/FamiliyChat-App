@@ -1,0 +1,215 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum Role {
+  MEMBER
+  ADMIN
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  VIDEO
+  AUDIO
+  FILE
+}
+
+model User {
+  id                   String    @id @default(uuid())
+  name                 String
+  email                String    @unique
+  passwordHash         String
+  avatar               String?
+  about                String?   @default("Hey there! I'm using FamilyChat")
+  role                 Role      @default(MEMBER)
+  isChild              Boolean   @default(false)
+  isActive             Boolean   @default(true)
+  lastSeen             DateTime?
+  pushToken            String?
+  privacyLastSeen      String    @default("everyone")
+  privacyAvatar        String    @default("everyone")
+  privacyStatus        String    @default("everyone")
+  notifyMessages       Boolean   @default(true)
+  notifyCalls          Boolean   @default(true)
+  notifyGroups         Boolean   @default(true)
+  passwordResetToken   String?
+  passwordResetExpires DateTime?
+  refreshTokens        RefreshToken[]
+  conversations        ConversationParticipant[]
+  sentMessages         Message[]               @relation("SentMessages")
+  messageStatuses      MessageStatus[]
+  statuses             Status[]
+  statusViews          StatusView[]
+  starredMessages      StarredMessage[]
+  childApprovals       ChildContactApproval[]  @relation("ChildApprovals")
+  approvedBy           ChildContactApproval[]  @relation("ApprovedContacts")
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  @@index([email])
+}
+
+model RefreshToken {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+model Conversation {
+  id            String    @id @default(uuid())
+  isGroup       Boolean   @default(false)
+  name          String?
+  icon          String?
+  description   String?
+  lastMessage   String?
+  lastMessageAt DateTime?
+  createdBy     String?
+  participants  ConversationParticipant[]
+  messages      Message[]
+  pinnedMessages PinnedMessage[]
+  mutedBy       MutedConversation[]
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+}
+
+model ConversationParticipant {
+  id             String   @id @default(uuid())
+  conversationId String
+  userId         String
+  role           Role     @default(MEMBER)
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  joinedAt       DateTime @default(now())
+  leftAt         DateTime?
+
+  @@unique([conversationId, userId])
+  @@index([conversationId])
+  @@index([userId])
+}
+
+model Message {
+  id                 String      @id @default(uuid())
+  conversationId     String
+  senderId           String
+  type               MessageType @default(TEXT)
+  content            String?
+  mediaUrl           String?
+  mediaType          String?
+  mediaSize          Int?
+  mediaDuration      Int?
+  replyToId          String?
+  deletedForEveryone Boolean     @default(false)
+  deletedFor         String[]    @default([])
+  isForwarded        Boolean     @default(false)
+  conversation       Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender             User         @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  replyTo            Message?     @relation("Replies", fields: [replyToId], references: [id])
+  replies            Message[]    @relation("Replies")
+  statuses           MessageStatus[]
+  pinnedIn           PinnedMessage[]
+  starredBy          StarredMessage[]
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+
+  @@index([conversationId, createdAt])
+  @@index([senderId])
+}
+
+model MessageStatus {
+  id          String    @id @default(uuid())
+  messageId   String
+  userId      String
+  deliveredAt DateTime?
+  readAt      DateTime?
+  message     Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([messageId])
+}
+
+model PinnedMessage {
+  id             String      @id @default(uuid())
+  conversationId String
+  messageId      String
+  pinnedBy       String
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  message        Message      @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  pinnedAt       DateTime    @default(now())
+
+  @@unique([conversationId, messageId])
+}
+
+model StarredMessage {
+  id        String   @id @default(uuid())
+  userId    String
+  messageId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  message   Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  starredAt DateTime @default(now())
+
+  @@unique([userId, messageId])
+}
+
+model MutedConversation {
+  id             String      @id @default(uuid())
+  userId         String
+  conversationId String
+  mutedUntil     DateTime?
+  conversation   Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  createdAt      DateTime    @default(now())
+
+  @@unique([userId, conversationId])
+}
+
+model Status {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String   @default("text")
+  content   String?
+  mediaUrl  String?
+  bgColor   String?
+  font      String?
+  expiresAt DateTime
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  views     StatusView[]
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model StatusView {
+  id       String   @id @default(uuid())
+  statusId String
+  viewerId String
+  status   Status   @relation(fields: [statusId], references: [id], onDelete: Cascade)
+  viewer   User     @relation(fields: [viewerId], references: [id], onDelete: Cascade)
+  viewedAt DateTime @default(now())
+
+  @@unique([statusId, viewerId])
+}
+
+model ChildContactApproval {
+  id         String   @id @default(uuid())
+  childId    String
+  contactId  String
+  approvedBy String
+  child      User     @relation("ChildApprovals", fields: [childId], references: [id], onDelete: Cascade)
+  contact    User     @relation("ApprovedContacts", fields: [contactId], references: [id], onDelete: Cascade)
+  approvedAt DateTime @default(now())
+
+  @@unique([childId, contactId])
+}

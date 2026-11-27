@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "familychat-desktop",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["run", "build-preview"],
+      "port": 5273
+    }
+  ]
+}

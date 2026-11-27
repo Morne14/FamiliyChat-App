@@ -1,0 +1,27 @@
+# dependencies and build output
+node_modules/
+**/build/
+**/.gradle/
+**/dist/
+**/release/
+*.apk
+*.aab
+*.exe
+*.blockmap
+
+# secrets: never commit
+.env
+**/.env
+*.keystore
+*.jks
+*firebase-adminsdk*.json
+
+# old one-off helper scripts that have the database password written inside them
+confirm-users.js
+fix-missing-functions.js
+run_tests.js
+security_test.js
+setup-supabase.js
+
+# mobile/ is its own git repository
+mobile/
