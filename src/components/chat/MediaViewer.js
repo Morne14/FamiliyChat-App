@@ -27,7 +27,12 @@ function ZoomableImage({ uri, onClose }) {
   const savedX = useSharedValue(0);
   const savedY = useSharedValue(0);
 
-  const clamp = (val, min, max) => Math.min(Math.max(val, min), max);
+  // Must be a worklet: the pinch gesture runs on the UI thread, where a plain JS function can't be called
+  // (release builds crash with "Object is not a function" the moment you pinch).
+  const clamp = (val, min, max) => {
+    'worklet';
+    return Math.min(Math.max(val, min), max);
+  };
 
   const reset = () => {
     'worklet';
