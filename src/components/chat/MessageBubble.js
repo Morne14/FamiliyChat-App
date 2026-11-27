@@ -282,7 +282,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                 </>
               )}
               {(message.type === 'VOICE' || message.type === 'AUDIO') && (
-                <VoiceNote uri={mediaUri} duration={message.mediaDuration} isOwn={isOwn} />
+                <VoiceNote uri={mediaUri} duration={message.mediaDuration || Number(message.content) || 0} isOwn={isOwn} />
               )}
               {message.type === 'FILE' && (
                 <TouchableOpacity

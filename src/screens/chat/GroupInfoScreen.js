@@ -82,7 +82,7 @@ export default function GroupInfoScreen({ navigation, route }) {
       },
       { text: 'Remove from group', style: 'destructive', onPress: () => handleRemove(p) },
       { text: 'Cancel', style: 'cancel' },
-    ]);
+    ], { cancelable: true }); // back button / tapping outside closes it
   };
 
   const handleExit = () => {
