@@ -13,8 +13,13 @@ const run = async (tempId, broadcast) => {
   const store = useChatStore.getState();
   store.updateMessage(p.conversationId, tempId, { status: 'sending', error: null });
   try {
-    const real = await sendMessage(p.conversationId, p.payload);
+    let real = await sendMessage(p.conversationId, p.payload);
     pending.delete(tempId);
+    // The server's reply to "send" has no quoted-message preview; keep the one we already showed on the temp bubble
+    const rp = p.payload.replyPreview;
+    if (rp && !real.replyTo) {
+      real = { ...real, replyTo: { id: rp.id, type: rp.type, content: rp.content, sender: { name: rp.sender?.name } } };
+    }
     store.replaceMessage(p.conversationId, tempId, real);
     broadcast?.(p.conversationId, real);
     return real;

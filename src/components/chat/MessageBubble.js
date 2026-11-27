@@ -12,6 +12,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { formatMessageTime } from '../../utils/formatters';
 import VoiceNote from './VoiceNote';
 import MediaViewer from './MediaViewer';
+import { getMessagePreview } from '../../utils/formatters';
 import ForwardSheet from './ForwardSheet';
 import LinkPreviewCard from './LinkPreviewCard';
 import { extractUrl } from '../../utils/linkPreview';

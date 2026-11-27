@@ -9,6 +9,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useTheme } from '../../contexts/ThemeContext';
 import { sendOptimistic } from '../../utils/outbox';
+import { getMessagePreview } from '../../utils/formatters';
 import { useChatStore } from '../../store';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSocket } from '../../contexts/SocketContext';

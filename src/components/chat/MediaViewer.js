@@ -82,16 +82,9 @@ function ZoomableImage({ uri, onClose }) {
       }
     });
 
-  // Single tap closes, but only when not currently zoomed — matches the
-  // previous tap-to-dismiss behaviour at the default zoom level.
-  const singleTap = Gesture.Tap()
-    .numberOfTaps(1)
-    .onEnd(() => {
-      if (scale.value <= 1.01) runOnJS(onClose)();
-    });
-
-  const tapGesture = Gesture.Exclusive(doubleTap, singleTap);
-  const composed = Gesture.Simultaneous(pinch, pan, tapGesture);
+  // Tapping the photo no longer closes it: the lift at the end of a pinch or a double-tap counted as a tap and
+  // threw people out of the viewer while they were trying to zoom. Close with the X button or the back button.
+  const composed = Gesture.Simultaneous(pinch, pan, doubleTap);
 
   const animatedStyle = useAnimatedStyle(() => ({
     transform: [
