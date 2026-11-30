@@ -2,11 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase, uploadFile } from '../lib/supabase';
 import { compressImage } from '../utils/imageCompress';
 import {
-  getConversations, getMessages, sendMessage, markRead,
-  deleteMessage, editMessage, reactToMessage,
-  starMessage, pinMessage, unpinMessage, getPinnedMessages,
-  muteConversation, unmuteConversation, archiveConversation, unarchiveConversation,
-  deleteConversation, blockUser,
+  getConversations, getMessages, sendMessage, markRead, deleteMessage, editMessage, reactToMessage, starMessage, pinMessage, unpinMessage, getPinnedMessages, muteConversation, unmuteConversation, archiveConversation, unarchiveConversation, deleteConversation, blockUser, scheduleMessage, getScheduledMessages, cancelScheduledMessage,
 } from '../api/chat.api';
 import { updateLastSeen } from '../api/user.api';
 import { formatConversationTime, getMessagePreview } from '../utils/formatters';
@@ -17,6 +13,7 @@ import GroupInfo from './GroupInfo';
 import NewChat from './NewChat';
 import { saveMedia } from '../utils/download';
 import Settings from './Settings';
+import { ScheduledListModal, formatWhen } from './Scheduled';
 import Status from './Status';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -46,6 +43,8 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
   const [showArchived, setShowArchived] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
   const [pinned, setPinned] = useState([]);
+  const [scheduled, setScheduled] = useState([]);
+  const [showScheduled, setShowScheduled] = useState(false);
   const [hasMore, setHasMore] = useState({});          // convId -> more history available
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [toast, setToast] = useState('');
@@ -113,6 +112,24 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
       if (activeIdRef.current === id) setPinned(Array.isArray(p) ? p : []);
     } catch { if (activeIdRef.current === id) setPinned([]); }
   }, []);
+
+  const loadScheduled = useCallback(async (id) => {
+    try {
+      const l = await getScheduledMessages(id);
+      if (activeIdRef.current === id) setScheduled(Array.isArray(l) ? l : []);
+    } catch { if (activeIdRef.current === id) setScheduled([]); }
+  }, []);
+
+  // Reload the list when the chat changes, and again right after the next scheduled message is due
+  useEffect(() => { setScheduled([]); if (activeId) loadScheduled(activeId); }, [activeId, loadScheduled]);
+  useEffect(() => {
+    if (!activeId || !scheduled.length) return undefined;
+    const next = Math.min(...scheduled.map((x) => new Date(x.scheduledFor).getTime()));
+    const wait = Math.max(3000, next - Date.now() + 8000);
+    if (wait > 24 * 3600e3) return undefined;
+    const t = setTimeout(() => { loadScheduled(activeId); resyncRef.current(); }, wait);
+    return () => clearTimeout(t);
+  }, [scheduled, activeId, loadScheduled]);
 
   const openConversation = useCallback(async (id) => {
     setActiveId(id);
@@ -573,7 +590,22 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
               onLoadOlder={loadOlder}
             />
 
-            <Composer onSend={handleSend} replyTo={replyTo} onCancelReply={() => setReplyTo(null)} />
+            {scheduled.length > 0 && (
+              <div className="pin-bar" onClick={() => setShowScheduled(true)} title="View or cancel scheduled messages">
+                <span>⏰</span>
+                <span className="pin-text">{scheduled.length} scheduled · next {formatWhen(new Date(scheduled[0].scheduledFor))}</span>
+              </div>
+            )}
+            <Composer onSend={handleSend} replyTo={replyTo} onCancelReply={() => setReplyTo(null)}
+              onSchedule={async (text, when) => { await scheduleMessage(activeId, text, when, replyTo?.id); setReplyTo(null); await loadScheduled(activeId); }} />
+            {showScheduled && (
+              <ScheduledListModal items={scheduled} onClose={() => setShowScheduled(false)}
+                onCancel={async (it) => {
+                  if (!window.confirm('Cancel this scheduled message?\n\n' + it.content)) return;
+                  try { await cancelScheduledMessage(it.id); } catch (e) { flash(e.message || 'Could not cancel'); }
+                  loadScheduled(activeId);
+                }} />
+            )}
           </>
         )}
       </main>

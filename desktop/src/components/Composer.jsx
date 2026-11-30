@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { supabase, uploadFile } from '../lib/supabase';
 import { getMessagePreview } from '../utils/formatters';
+import { ScheduleModal } from './Scheduled';
 
 const EMOJIS = ['😀', '😂', '🥰', '😎', '🤔', '👍', '🙏', '❤️', '🎉', '🔥', '😢', '😮'];
 
-export default function Composer({ onSend, replyTo, onCancelReply }) {
+export default function Composer({ onSend, replyTo, onCancelReply, onSchedule }) {
+  const [showSchedule, setShowSchedule] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [showEmoji, setShowEmoji] = useState(false);
@@ -132,7 +134,12 @@ export default function Composer({ onSend, replyTo, onCancelReply }) {
         onPaste={onPaste}
       />
 
+      <button className="icon-btn" onClick={() => { if (text.trim()) setShowSchedule(true); }} title="Schedule message (pick a date and time)" style={{ opacity: text.trim() ? 1 : 0.4 }}>⏰</button>
       <button className="send-btn" onClick={send} disabled={busy || !text.trim()} title="Send">➤</button>
+      {showSchedule && (
+        <ScheduleModal text={text.trim()} onClose={() => setShowSchedule(false)}
+          onConfirm={async (when) => { await onSchedule(text.trim(), when); setText(''); setShowSchedule(false); if (areaRef.current) areaRef.current.style.height = 'auto'; }} />
+      )}
     </div>
     </>
   );
