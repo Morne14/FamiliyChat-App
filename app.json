@@ -140,6 +140,16 @@
         "projectId": "61629900-412b-418b-a22f-482f9be8cda2"
       }
     },
-    "owner": "moolman14"
+    "owner": "moolman14",
+    "runtimeVersion": "1",
+    "updates": {
+      "url": "https://u.expo.dev/61629900-412b-418b-a22f-482f9be8cda2",
+      "enabled": true,
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "production"
+      }
+    }
   }
 }

@@ -1,6 +1,6 @@
 import 'react-native-gesture-handler';
 import React, { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { Platform, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -12,6 +12,7 @@ import { SocketProvider } from './src/contexts/SocketContext';
 import RootNavigator from './src/navigation';
 import { navigationRef } from './src/navigation/navigationRef';
 import { initLogger, logError } from './src/utils/logger';
+import { checkForAppUpdate } from './src/utils/appUpdates';
 import { useChatStore } from './src/store';
 
 // Required: tells Expo how to handle notifications when app is in FOREGROUND.
@@ -68,6 +69,13 @@ export default function App() {
     // Capture errors on-device so they can be read from Settings → Debug Log
     initLogger();
 
+    // Over-the-air updates: look for a newer version now, and again whenever the app comes back after 10+ minutes away
+    let lastCheck = Date.now();
+    setTimeout(() => checkForAppUpdate(), 4000);
+    const updateSub = AppState.addEventListener('change', (st) => {
+      if (st === 'active' && Date.now() - lastCheck > 10 * 60 * 1000) { lastCheck = Date.now(); checkForAppUpdate(); }
+    });
+
     // Create Android notification channel (required for Android 8+)
     if (Platform.OS === 'android') {
       Notifications.setNotificationChannelAsync('default', {
@@ -90,7 +98,7 @@ export default function App() {
       .then((response) => { if (response) openConversationFromNotification(response); })
       .catch((e) => logError('App.js', e));
 
-    return () => sub.remove();
+    return () => { sub.remove(); updateSub.remove(); };
   }, []);
 
   return (

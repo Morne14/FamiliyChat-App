@@ -6,6 +6,7 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { palettes, paletteOrder } from '../../theme/colors';
+import { checkForAppUpdate, describeCurrentVersion } from '../../utils/appUpdates';
 import { useAuth } from '../../contexts/AuthContext';
 import Avatar from '../../components/common/Avatar';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -61,6 +62,12 @@ export default function SettingsScreen({ navigation }) {
         { icon: 'people-outline', label: 'Manage Family', onPress: () => navigation.navigate('Admin') },
       ],
     }] : []),
+    {
+      title: 'App',
+      items: [
+        { icon: 'cloud-download-outline', label: 'Check for updates', onPress: () => checkForAppUpdate({ manual: true }) },
+      ],
+    },
     {
       title: 'Troubleshooting',
       items: [
@@ -118,7 +125,7 @@ export default function SettingsScreen({ navigation }) {
           </View>
         ))}
 
-        <Text style={s.version}>FamilyChat</Text>
+        <Text style={s.version}>FamilyChat · {describeCurrentVersion()}</Text>
       </ScrollView>
     </SafeAreaView>
   );
