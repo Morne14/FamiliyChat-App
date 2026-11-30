@@ -8,12 +8,13 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useSocket } from '../../contexts/SocketContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatStore } from '../../store';
-import { getMessages, markRead, getConversation, getPinnedMessages, unpinMessage } from '../../api/chat.api';
+import { getMessages, markRead, getConversation, getPinnedMessages, unpinMessage, getScheduledMessages } from '../../api/chat.api';
 import MessageBubble from '../../components/chat/MessageBubble';
 import MessageInput from '../../components/chat/MessageInput';
 import Avatar from '../../components/common/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ScheduledListSheet, formatWhen } from '../../components/chat/ScheduledMessages';
 import { formatLastSeen, formatDateSeparator, isSameDay, getMessagePreview } from '../../utils/formatters';
 import { FEATURES } from '../../config';
 
@@ -37,6 +38,21 @@ export default function ChatScreen({ navigation, route }) {
   const [conversation, setConversation] = useState(null);
   const [pinned, setPinned] = useState([]);
   const [loadError, setLoadError] = useState(false);
+  const [scheduled, setScheduled] = useState([]);
+  const [showScheduled, setShowScheduled] = useState(false);
+  const loadScheduled = useCallback(() => {
+    getScheduledMessages(conversationId).then((l) => setScheduled(Array.isArray(l) ? l : [])).catch(() => {});
+  }, [conversationId]);
+  useEffect(() => { loadScheduled(); }, [loadScheduled]);
+  // When the next scheduled message is due, the server sends it a few seconds later: refresh the chat then so it appears
+  useEffect(() => {
+    if (!scheduled.length) return undefined;
+    const next = Math.min(...scheduled.map((x) => new Date(x.scheduledFor).getTime()));
+    const wait = Math.max(3000, next - Date.now() + 8000);
+    if (wait > 24 * 3600 * 1000) return undefined;
+    const t = setTimeout(() => { loadMessages(); loadScheduled(); }, wait);
+    return () => clearTimeout(t);
+  }, [scheduled]);
   const pinVersion = useChatStore((st) => st.pinVersion);
 
   const msgs = messages[conversationId] || [];
@@ -177,7 +193,7 @@ export default function ChatScreen({ navigation, route }) {
       setTimeout(() => useChatStore.getState().setTyping(conversationId, uid, name, false), 3000);
     };
 
-    const handleResync = () => { loadMessages(); };
+    const handleResync = () => { loadMessages(); loadScheduled(); };
     on('resync', handleResync);
     on('new_message', handleNew);
     on('message_deleted', handleDeleted);
@@ -284,6 +300,17 @@ export default function ChatScreen({ navigation, route }) {
         </TouchableOpacity>
       )}
 
+      {scheduled.length > 0 && (
+        <TouchableOpacity style={s.pinBar} onPress={() => setShowScheduled(true)} activeOpacity={0.8} accessibilityRole="button" accessibilityLabel="Scheduled messages">
+          <Ionicons name="time" size={16} color={colors.accent} />
+          <Text style={s.pinText} numberOfLines={1}>
+            {scheduled.length} scheduled · next {formatWhen(new Date(scheduled[0].scheduledFor))}
+          </Text>
+          <Ionicons name="chevron-forward" size={16} color={colors.textTertiary} />
+        </TouchableOpacity>
+      )}
+      <ScheduledListSheet visible={showScheduled} items={scheduled} onClose={() => setShowScheduled(false)} onChanged={() => { loadScheduled(); }} />
+
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
         <View style={[s.chatBg, { flex: 1 }]}>
           {loading ? (
@@ -363,6 +390,7 @@ export default function ChatScreen({ navigation, route }) {
           onCancelReply={() => setReplyTo(null)}
           onTyping={() => emit('typing_start', { conversationId })}
           onStopTyping={() => emit('typing_stop', { conversationId })}
+          onScheduled={loadScheduled}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>

@@ -8,11 +8,16 @@ import { formatDuration } from '../../utils/formatters';
 const BAR_COUNT = 25;
 
 // Only one voice note may play at a time: starting another pauses whichever one is active.
-let stopActive = null;
+// Identified by a stable token per player. It used to compare function identities, but the pause function is recreated
+// on every render, so tapping "pause" on the note that was playing looked like "another note is active": it paused
+// itself and then immediately resumed, which is why a voice note could never be paused.
+let active = null; // { token, pause }
 
 export default function VoiceNote({ uri, duration = 0, isOwn }) {
   const { colors } = useTheme();
   const soundRef = useRef(null);
+  const token = useRef({});
+  const pauseRef = useRef(null);
   const mounted = useRef(true);
   useEffect(() => () => { mounted.current = false; }, []);
   const [playing, setPlaying] = useState(false);
@@ -42,6 +47,8 @@ export default function VoiceNote({ uri, duration = 0, isOwn }) {
     if (mounted.current) setPlaying(false);
   };
 
+  pauseRef.current = pauseMe;
+
   const onStatus = (status) => {
     if (!mounted.current || !status.isLoaded) return;
     setPosition(status.positionMillis || 0);
@@ -58,8 +65,8 @@ export default function VoiceNote({ uri, duration = 0, isOwn }) {
 
   const togglePlay = async () => {
     if (!uri || loading) return;
-    if (stopActive && stopActive !== pauseMe) stopActive();
-    stopActive = pauseMe;
+    if (active && active.token !== token.current) active.pause();
+    active = { token: token.current, pause: () => pauseRef.current?.() };
 
     const sound = soundRef.current;
 

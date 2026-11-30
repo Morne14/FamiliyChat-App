@@ -9,6 +9,8 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { useTheme } from '../../contexts/ThemeContext';
 import { sendOptimistic } from '../../utils/outbox';
+import { scheduleMessage } from '../../api/chat.api';
+import { ScheduleSheet, formatWhen } from './ScheduledMessages';
 import { getMessagePreview } from '../../utils/formatters';
 import { useChatStore } from '../../store';
 import { useAuth } from '../../contexts/AuthContext';
@@ -30,7 +32,7 @@ const mimeFromName = (name, fallback) => {
   return (ext && EXT_MIME_MAP[ext]) || fallback;
 };
 
-export default function MessageInput({ conversationId, replyTo, onCancelReply, onTyping, onStopTyping }) {
+export default function MessageInput({ conversationId, replyTo, onCancelReply, onTyping, onStopTyping, onScheduled }) {
   const { colors } = useTheme();
   const { user } = useAuth();
   const { broadcastToConversation } = useSocket();
@@ -39,6 +41,7 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
   const [recording, setRecording] = useState(null);
   const [recordingDuration, setRecordingDuration] = useState(0);
   const [showAttach, setShowAttach] = useState(false);
+  const [showSchedule, setShowSchedule] = useState(false);
   const typingTimer = useRef(null);
   const recordingRef = useRef(null);
 
@@ -63,6 +66,17 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
     onCancelReply?.();
     sendOptimistic(conversationId, payload, { user, broadcast: broadcastToConversation });
   }, [conversationId, user, broadcastToConversation]);
+
+  // Pick a date/time, the server sends it then (even if the app is closed)
+  const confirmSchedule = async (when) => {
+    const body = text.trim();
+    await scheduleMessage(conversationId, body, when, replyTo?.id);
+    setShowSchedule(false);
+    setText('');
+    onCancelReply?.();
+    onScheduled?.();
+    Alert.alert('Scheduled', `Your message will be sent ${formatWhen(when)}.`);
+  };
 
   const sendText = () => {
     if (!text.trim()) return;
@@ -238,9 +252,15 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
             maxLength={4000}
           />
           {text.trim() ? (
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send message" style={s.sendBtn} onPress={sendText} disabled={sending}>
-              {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={18} color="#fff" />}
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Schedule message" style={s.scheduleBtn} onPress={() => setShowSchedule(true)}>
+                <Ionicons name="time-outline" size={22} color={colors.icon} />
+              </TouchableOpacity>
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send message" style={s.sendBtn} onPress={sendText}
+                onLongPress={() => setShowSchedule(true)} disabled={sending}>
+                {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={18} color="#fff" />}
+              </TouchableOpacity>
+            </>
           ) : (
             <TouchableOpacity accessibilityRole="button" accessibilityLabel="Record a voice message" style={[s.sendBtn, { backgroundColor: colors.surfaceAlt }]} onPress={startRecording}>
               <Ionicons name="mic" size={20} color={colors.icon} />
@@ -248,6 +268,8 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
           )}
         </View>
       )}
+
+      <ScheduleSheet visible={showSchedule} text={text.trim()} onClose={() => setShowSchedule(false)} onConfirm={confirmSchedule} />
 
       {showAttach && (
         <View style={s.attachMenu}>
@@ -287,6 +309,7 @@ const styles = (c) => StyleSheet.create({
     paddingHorizontal: 14, paddingVertical: Platform.OS === 'ios' ? 10 : 6,
     fontSize: 15,
   },
+  scheduleBtn: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
   sendBtn: {
     width: 40, height: 40, borderRadius: 20,
     backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center',

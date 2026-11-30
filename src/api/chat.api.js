@@ -10,6 +10,13 @@ export const getConversations = async () => {
   return rpc('fc_get_conversations');
 };
 
+// Scheduled messages: written now, sent by the server at the chosen time (text only)
+export const scheduleMessage = async (conversationId, content, sendAt, replyToId) =>
+  rpc('fc_schedule_message', { p_conv_id: conversationId, p_content: content, p_send_at: sendAt.toISOString(), p_reply_to_id: replyToId || null });
+export const getScheduledMessages = async (conversationId) =>
+  rpc('fc_get_scheduled_messages', { p_conv_id: conversationId || null });
+export const cancelScheduledMessage = async (id) => rpc('fc_cancel_scheduled_message', { p_id: id });
+
 // A private chat with yourself ("Saved messages") for links, photos and notes
 export const getOrCreateSaved = async () => rpc('fc_get_or_create_saved', {});
 
