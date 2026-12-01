@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -6,6 +6,9 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../contexts/ThemeContext';
 import { useSocket } from '../contexts/SocketContext';
 import { useChatStore } from '../store';
+import { useAuth } from '../contexts/AuthContext';
+import { sendOptimistic } from '../utils/outbox';
+import { logError } from '../utils/logger';
 
 import ChatsScreen from '../screens/main/ChatsScreen';
 import StatusScreen from '../screens/main/StatusScreen';
@@ -33,6 +36,11 @@ import ShareToChatScreen from '../screens/main/ShareToChatScreen';
 import { FEATURES } from '../config';
 import { getPendingShare, clearPendingShare, addShareListener } from '../native/shareIntent';
 import { navigationRef } from './navigationRef';
+
+const SHARE_EXT_MIME = {
+  gif: 'image/gif', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', heic: 'image/heic',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
+};
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -70,7 +78,38 @@ function TabNavigator() {
 }
 
 export default function MainNavigator() {
-  const { on, off } = useSocket();
+  const { on, off, broadcastToConversation } = useSocket();
+  const { user } = useAuth();
+
+  // A GIF / photo / video picked from the keyboard arrives as a "share". If you're already inside a chat with the app
+  // in front of you, it should simply go into THAT chat, not open the "share to…" chooser. (A share from another app
+  // can't happen while FamilyChat is the app in front, so those still ask where to send it.)
+  const sendIntoOpenChat = (share) => {
+    const conversationId = useChatStore.getState().activeConversationId;
+    const uris = share?.uris || [];
+    if (!conversationId || !user || uris.length === 0) return false;
+    const items = uris.map((uri) => {
+      const ext = uri.split('?')[0].split('.').pop()?.toLowerCase();
+      const t = share.type || '';
+      const mime = t && !t.includes('*') ? t : SHARE_EXT_MIME[ext];
+      return { uri, mime };
+    });
+    // only media we can identify for sure (so a GIF is never mistaken for a still image); anything else uses the chooser
+    if (items.some((i) => !i.mime || !/^(image|video)\//.test(i.mime))) return false;
+    items.forEach((i, idx) => {
+      sendOptimistic(conversationId, {
+        type: i.mime.startsWith('video/') ? 'VIDEO' : 'IMAGE',
+        content: idx === 0 && share.text && !/^https?:\/\//i.test(share.text.trim()) ? share.text : null,
+        media: { uri: i.uri, mimeType: i.mime, name: `shared.${i.mime.split('/')[1].replace('quicktime', 'mov')}` },
+      }, { user, broadcast: broadcastToConversation });
+    });
+    return true;
+  };
+  const sendRef = useRef(sendIntoOpenChat);
+  sendRef.current = sendIntoOpenChat;
+  // When Android hands the app a shared item it briefly pauses/resumes it, so "is the app in front right now?" can read
+  // false even though you were looking at it a moment ago. Remember when it last left the front instead.
+  const fg = useRef({ leftAt: 0 });
 
   useEffect(() => {
     // Ignore call signals entirely while calls are disabled — otherwise someone
@@ -96,10 +135,17 @@ export default function MainNavigator() {
     // mount check and the first AppState 'active' tick can both resolve before
     // it lands, so guard against opening the same share twice in that window.
     let handling = false;
-    const openShare = (share) => {
+    const openShare = (share, live = false) => {
       if (!share || handling) return;
       handling = true;
       clearPendingShare();
+      const wasInFront = AppState.currentState === 'active' || Date.now() - fg.current.leftAt < 2500;
+      const openChat = useChatStore.getState().activeConversationId;
+      logError('share-decision', new Error(`live=${live} state=${AppState.currentState} wasInFront=${wasInFront} openChat=${openChat} type=${share.type} uris=${(share.uris || []).length}`));
+      if (live && wasInFront && sendRef.current(share)) {
+        setTimeout(() => { handling = false; }, 1000);
+        return;
+      }
       // navigationRef attaches to <NavigationContainer> (see navigation/index.js)
       // and isn't ready until that container has mounted and run its first
       // layout effect — on a cold start that can trail the auth/session check,
@@ -131,14 +177,15 @@ export default function MainNavigator() {
     checkPending(4);
 
     // App was already in the foreground when the share arrived (onNewIntent).
-    const sub = addShareListener(openShare);
+    const sub = addShareListener((share) => openShare(share, true));
 
     // Belt-and-suspenders: AppState's 'change' event only fires on a *future*
     // transition, never for the current state, so this only helps for a share
     // that arrives after the app is already running and then gets backgrounded
     // and resumed — not a substitute for checkPending above.
     const appStateSub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') getPendingShare().then(openShare);
+      if (state !== 'active') fg.current.leftAt = Date.now();
+      if (state === 'active') getPendingShare().then((share) => openShare(share, false));
     });
 
     return () => {
