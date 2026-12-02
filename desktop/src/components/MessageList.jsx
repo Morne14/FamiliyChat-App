@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { formatMessageTime, formatDateSeparator, isSameDay } from '../utils/formatters';
 import { useSignedUrl } from '../utils/media';
 import { getMessagePreview } from '../utils/formatters';
+import { parseBotHtml } from '../utils/richText';
 import { saveMedia, fileNameFor } from '../utils/download';
 
 const SENDER_COLORS = ['#E542A3', '#53BDEB', '#E8A33D', '#20A779', '#B86BE0', '#F15C6D', '#17A2B8', '#7F9CF5'];
@@ -70,6 +71,20 @@ function Media({ message, onOpen }) {
   );
 }
 
+// Bot messages with simple formatting (bold, italic, code, links); built as React elements, never raw HTML
+function RichBody({ html }) {
+  return parseBotHtml(html).map((p, i) => {
+    let el = p.text;
+    if (p.code || p.pre) el = <code style={{ background: 'rgba(255,255,255,.08)', padding: '0 4px', borderRadius: 4, fontFamily: 'monospace', whiteSpace: 'pre-wrap' }}>{el}</code>;
+    if (p.bold) el = <b>{el}</b>;
+    if (p.italic) el = <i>{el}</i>;
+    if (p.underline) el = <u>{el}</u>;
+    if (p.strike) el = <s>{el}</s>;
+    if (p.href) el = <a href={p.href} target="_blank" rel="noreferrer noopener">{el}</a>;
+    return <React.Fragment key={i}>{el}</React.Fragment>;
+  });
+}
+
 function Message({ message, me, isGroup, showSender, quickReactions, onReact, onEdit, onDelete, onOpenMedia, onReply, onStar, onPin, onRetry, onDiscard }) {
   const isOwn = message.senderId === me.id;
   const isDeleted = message.deletedForEveryone;
@@ -122,6 +137,7 @@ function Message({ message, me, isGroup, showSender, quickReactions, onReact, on
         {showSender && !isDeleted && (
           <div className="sender" style={{ color: senderColor(message.senderId) }}>
             {message.sender?.name || 'Unknown'}
+            {message.sender?.isBot && <span className="bot-tag"> BOT</span>}
           </div>
         )}
 
@@ -155,7 +171,7 @@ function Message({ message, me, isGroup, showSender, quickReactions, onReact, on
             </div>
           </div>
         ) : message.type === 'TEXT' ? (
-          <div className="body"><LinkText text={message.content} /></div>
+          <div className="body">{message.format === 'html' ? <RichBody html={message.content} /> : <LinkText text={message.content} />}</div>
         ) : (
           <>
             <Media message={message} onOpen={onOpenMedia} />

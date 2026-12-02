@@ -557,7 +557,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
               <div>
                 <div className="chat-title">{displayOf(active).name}</div>
                 <div className="chat-sub">
-                  {active.isGroup ? (active.participants?.length === 1 && active.name === 'Saved messages' ? 'Just you · private notes' : `${active.participants?.length || 0} members`) : ''}
+                  {active.isGroup ? (active.participants?.length === 1 && active.name === 'Saved messages' ? 'Just you · private notes' : `${active.participants?.length || 0} members`) : ((active.participants || []).some((p) => p.user?.isBot) ? 'bot' : '')}
                 </div>
               </div>
             </div>
@@ -610,7 +610,11 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
         )}
       </main>
 
-      {showSettings && <Settings me={me} onClose={() => setShowSettings(false)} onMeChange={onMeChange} />}
+      {showSettings && (
+        <Settings me={me} onClose={() => setShowSettings(false)} onMeChange={onMeChange}
+          groups={conversations.filter((c) => c.isGroup && c.name !== 'Saved messages' && (c.participants || []).some((p) => p.userId === me.id && p.role === 'ADMIN'))}
+          onOpenChat={async (id) => { setShowSettings(false); await loadConversations(); openConversation(id); }} />
+      )}
       {showStatus && <Status me={me} onClose={() => setShowStatus(false)} />}
 
       {menu && (

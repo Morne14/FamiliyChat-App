@@ -5,12 +5,13 @@ import {
   adminListUsers, adminSetRole, adminSetActive,
 } from '../api/user.api';
 import Avatar from './Avatar';
+import Bots from './Bots';
 import { PALETTES, PALETTE_ORDER, getPalette, applyPalette } from '../utils/theme';
 
 const PRIVACY = ['everyone', 'contacts', 'nobody'];
 
 // Profile, privacy, notifications, password — and for family admins, Manage Family (approve/disable/promote).
-export default function Settings({ me, onClose, onMeChange }) {
+export default function Settings({ me, onClose, onMeChange, groups = [], onOpenChat = () => {} }) {
   const isAdmin = me.role === 'ADMIN';
   const [tab, setTab] = useState('profile');
   const [msg, setMsg] = useState({ type: '', text: '' });
@@ -108,7 +109,7 @@ export default function Settings({ me, onClose, onMeChange }) {
         </div>
         <div className="tabs" style={{ flexWrap: 'wrap' }}>
           {[['profile', 'Profile'], ['privacy', 'Privacy'], ['notifications', 'Notifications'], ['theme', 'Theme'], ['password', 'Password'],
-            ...(isAdmin ? [['family', 'Manage Family']] : [])].map(([k, l]) => (
+            ...(isAdmin ? [['family', 'Manage Family'], ['bots', 'Bots']] : [])].map(([k, l]) => (
             <button key={k} className={tab === k ? 'tab on' : 'tab'} onClick={() => { setTab(k); say('', ''); }}>{l}</button>
           ))}
         </div>
@@ -167,6 +168,8 @@ export default function Settings({ me, onClose, onMeChange }) {
               <div className="info-dim" style={{ textAlign: 'left' }}>Applies instantly and is remembered on this computer.</div>
             </div>
           )}
+
+          {tab === 'bots' && isAdmin && <Bots groups={groups} onOpenChat={onOpenChat} />}
 
           {tab === 'password' && (
             <div className="info-section">

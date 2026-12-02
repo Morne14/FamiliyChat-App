@@ -318,3 +318,5 @@ input, textarea { font-family: inherit; }
 .status-nav:hover { color: rgba(255,255,255,.7); }
 .status-owner { display: flex; justify-content: space-around; padding: 10px; background: rgba(0,0,0,.6); }
 .status-viewers { position: absolute; left: 0; right: 0; bottom: 0; max-height: 50%; overflow-y: auto; background: var(--panel); padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+
+.bot-tag { font-size: 10px; font-weight: 700; color: var(--text-dim); letter-spacing: .04em; }
