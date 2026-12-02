@@ -60,6 +60,7 @@ export default function SettingsScreen({ navigation }) {
       title: 'Admin',
       items: [
         { icon: 'people-outline', label: 'Manage Family', onPress: () => navigation.navigate('Admin') },
+        { icon: 'hardware-chip-outline', label: 'Bots', onPress: () => navigation.navigate('Bots') },
       ],
     }] : []),
     {

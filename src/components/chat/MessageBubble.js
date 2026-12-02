@@ -15,6 +15,7 @@ import MediaViewer from './MediaViewer';
 import { getMessagePreview } from '../../utils/formatters';
 import ForwardSheet from './ForwardSheet';
 import LinkPreviewCard from './LinkPreviewCard';
+import RichText from './RichText';
 import { extractUrl } from '../../utils/linkPreview';
 import { deleteMessage, starMessage, editMessage, pinMessage, reactToMessage } from '../../api/chat.api';
 import { useChatStore } from '../../store';
@@ -195,6 +196,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
           {showSender && !isDeleted && (
             <Text style={[s.senderName, { color: senderColor(message.senderId) }]}>
               {message.sender?.name || 'Unknown'}
+              {message.sender?.isBot ? <Text style={s.botTag}>  BOT</Text> : null}
             </Text>
           )}
           {message.replyTo && !isDeleted && (
@@ -213,7 +215,10 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
             <Text style={s.deletedText}>🚫 This message was deleted</Text>
           ) : (
             <>
-              {message.type === 'TEXT' && (
+              {message.type === 'TEXT' && message.format === 'html' && (
+                <RichText html={message.content} style={s.text} linkColor={colors.primary} codeBg={`${colors.border}`} />
+              )}
+              {message.type === 'TEXT' && message.format !== 'html' && (
                 <>
                   <Text style={s.text}>
                     {linkUrl ? (
@@ -461,6 +466,7 @@ const styles = (c, isOwn) => StyleSheet.create({
   replyName: { fontSize: 12, fontWeight: '600', color: c.primary },
   replyContent: { fontSize: 12, color: c.textSecondary },
   senderName: { fontSize: 13, fontWeight: '700', marginBottom: 2 },
+  botTag: { fontSize: 10, fontWeight: '700', color: c.textSecondary },
   text: { fontSize: 15, color: c.text, lineHeight: 20 },
   link: { color: c.primary, textDecorationLine: 'underline' },
   deletedText: { fontSize: 14, color: c.textTertiary, fontStyle: 'italic' },

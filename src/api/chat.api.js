@@ -10,6 +10,14 @@ export const getConversations = async () => {
   return rpc('fc_get_conversations');
 };
 
+// Bots (admins): accounts with a secret token that scripts use to post into chats and read what people write to them
+export const createBot = async (name, username, description) => rpc('fc_create_bot', { p_name: name, p_username: username, p_description: description || null });
+export const listBots = async () => rpc('fc_list_bots');
+export const regenerateBotToken = async (botId) => rpc('fc_regenerate_bot_token', { p_bot_id: botId });
+export const revokeBot = async (botId) => rpc('fc_revoke_bot', { p_bot_id: botId });
+export const startBotChat = async (botId) => rpc('fc_start_bot_chat', { p_bot_id: botId });
+export const addBotToChat = async (botId, conversationId) => rpc('fc_add_bot_to_chat', { p_bot_id: botId, p_conv_id: conversationId });
+
 // Scheduled messages: written now, sent by the server at the chosen time (text only)
 export const scheduleMessage = async (conversationId, content, sendAt, replyToId) =>
   rpc('fc_schedule_message', { p_conv_id: conversationId, p_content: content, p_send_at: sendAt.toISOString(), p_reply_to_id: replyToId || null });

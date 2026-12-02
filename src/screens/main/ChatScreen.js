@@ -266,7 +266,7 @@ export default function ChatScreen({ navigation, route }) {
                 ? (conversation?.participants?.length === 1 && conversation?.name === 'Saved messages'
                   ? 'Just you · private notes'
                   : `${conversation?.participants?.length || 0} members`)
-                : isOnline ? 'online' : otherUser && !otherUser.lastSeenHidden ? formatLastSeen(otherUser.lastSeen) : ''}
+                : otherUser?.isBot ? 'bot' : isOnline ? 'online' : otherUser && !otherUser.lastSeenHidden ? formatLastSeen(otherUser.lastSeen) : ''}
             </Text>
           </View>
         </TouchableOpacity>
