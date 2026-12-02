@@ -139,6 +139,9 @@ export default function ChatsScreen({ navigation }) {
       <View style={s.header}>
         <Text style={s.headerTitle}>FamilyChat</Text>
         <View style={s.headerActions}>
+          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Arrange chats" onPress={() => navigation.navigate('ArrangeChats')} style={s.iconBtn}>
+            <Ionicons name="swap-vertical" size={22} color={colors.headerText} />
+          </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="New chat" onPress={() => navigation.navigate('Contacts')} style={s.iconBtn}>
             <Ionicons name="person-add-outline" size={22} color={colors.headerText} />
           </TouchableOpacity>

@@ -1,5 +1,14 @@
 import { create } from 'zustand';
 
+// Chats the person arranged themselves (sortOrder 1, 2, 3 ...) stay in that order; chats not arranged yet (new ones) sit above them, newest first
+export const byChatOrder = (a, b) => {
+  const x = a.sortOrder ?? null, y = b.sortOrder ?? null;
+  if (x !== null && y !== null) return x - y;
+  if (x !== null) return 1;
+  if (y !== null) return -1;
+  return new Date(b.lastMessageAt) - new Date(a.lastMessageAt);
+};
+
 export const useChatStore = create((set, get) => ({
   conversations: [],
   activeConversationId: null,
@@ -78,7 +87,7 @@ export const useChatStore = create((set, get) => ({
                   : (c.unreadCount || 0) + 1,
               }
             : c
-        ).sort((a, b) => new Date(b.lastMessageAt) - new Date(a.lastMessageAt)),
+        ).sort(byChatOrder),
       };
     }),
 

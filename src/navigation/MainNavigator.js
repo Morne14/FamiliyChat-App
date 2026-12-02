@@ -33,6 +33,7 @@ import StatusViewerScreen from '../screens/main/StatusViewerScreen';
 import StarredMessagesScreen from '../screens/profile/StarredMessagesScreen';
 import AdminScreen from '../screens/admin/AdminScreen';
 import BotsScreen from '../screens/admin/BotsScreen';
+import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import ShareToChatScreen from '../screens/main/ShareToChatScreen';
 import { FEATURES } from '../config';
 import { getPendingShare, clearPendingShare, addShareListener } from '../native/shareIntent';
@@ -216,6 +217,7 @@ export default function MainNavigator() {
       <Stack.Screen name="StatusViewer" component={StatusViewerScreen} options={{ presentation: 'fullScreenModal' }} />
       <Stack.Screen name="StarredMessages" component={StarredMessagesScreen} />
       <Stack.Screen name="Bots" component={BotsScreen} />
+      <Stack.Screen name="ArrangeChats" component={ArrangeChatsScreen} />
       <Stack.Screen name="Admin" component={AdminScreen} />
       <Stack.Screen name="ShareToChat" component={ShareToChatScreen} options={{ presentation: 'modal' }} />
     </Stack.Navigator>
