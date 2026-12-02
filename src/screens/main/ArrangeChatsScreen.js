@@ -72,7 +72,7 @@ export default function ArrangeChatsScreen({ navigation }) {
           {busy ? <ActivityIndicator color={colors.headerText} /> : <Text style={s.save}>Save</Text>}
         </TouchableOpacity>
       </View>
-      <Text style={s.hint}>Use the arrows to move a chat. The double arrow sends it to the top. Tap Save when you are done.</Text>
+      <Text style={s.hint}>Use the arrows to move a chat. The circled arrow sends it straight to the top. Tap Save when you are done.</Text>
       <FlatList
         data={list}
         keyExtractor={(c) => c.id}
