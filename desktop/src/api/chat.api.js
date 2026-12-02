@@ -203,3 +203,4 @@ export const regenerateBotToken = async (botId) => rpc('fc_regenerate_bot_token'
 export const revokeBot = async (botId) => rpc('fc_revoke_bot', { p_bot_id: botId });
 export const startBotChat = async (botId) => rpc('fc_start_bot_chat', { p_bot_id: botId });
 export const addBotToChat = async (botId, conversationId) => rpc('fc_add_bot_to_chat', { p_bot_id: botId, p_conv_id: conversationId });
+export const updateBot = async (botId, name, description) => rpc('fc_update_bot', { p_bot_id: botId, p_name: name, p_description: description || null });

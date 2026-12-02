@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { listBots, createBot, regenerateBotToken, revokeBot, startBotChat, addBotToChat } from '../api/chat.api';
+import { listBots, createBot, regenerateBotToken, revokeBot, updateBot, startBotChat, addBotToChat } from '../api/chat.api';
 
 const when = (iso) => {
   if (!iso) return 'never';
@@ -52,8 +52,9 @@ export default function Bots({ groups, onOpenChat }) {
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
             <button className="info-btn" disabled={busy} onClick={() => run(async () => { const r = await startBotChat(b.id); onOpenChat(r.id); })}>Chat</button>
             <button className="info-btn" disabled={busy} onClick={() => setPick(pick === b.id ? null : b.id)}>Add to group</button>
+            <button className="info-btn" disabled={busy} onClick={() => { const n = window.prompt('Bot name', b.name); if (n && n.trim() && n.trim() !== b.name) run(async () => { await updateBot(b.id, n.trim(), b.description); load(); }); }}>Rename</button>
             <button className="info-btn" disabled={busy} onClick={() => { if (window.confirm(`Make a new token for ${b.name}? The current one stops working straight away.`)) run(async () => { const r = await regenerateBotToken(b.id); setToken({ name: b.name, token: r.token }); load(); }); }}>New token</button>
-            <button className="info-btn danger" disabled={busy} onClick={() => { if (window.confirm(`Delete ${b.name}? It leaves all its chats and its token stops working.`)) run(async () => { await revokeBot(b.id); load(); }); }}>Delete</button>
+            <button className="info-btn danger" disabled={busy} onClick={() => { if (window.confirm(`Delete ${b.name}? It leaves all its chats, its private chat disappears from your list, and its token stops working.`)) run(async () => { await revokeBot(b.id); load(); }); }}>Delete</button>
           </div>
           {pick === b.id && (
             <div style={{ width: '100%', marginTop: 8 }}>
