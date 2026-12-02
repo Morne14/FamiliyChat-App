@@ -9,7 +9,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatStore } from '../../store';
 import { logError } from '../../utils/logger';
-import { listBots, createBot, regenerateBotToken, revokeBot, startBotChat, addBotToChat } from '../../api/chat.api';
+import { listBots, createBot, regenerateBotToken, revokeBot, updateBot, startBotChat, addBotToChat } from '../../api/chat.api';
 
 const when = (iso) => {
   if (!iso) return 'never';
@@ -31,6 +31,9 @@ export default function BotsScreen({ navigation }) {
   const [username, setUsername] = useState('');
   const [busy, setBusy] = useState(false);
   const [tokenShown, setTokenShown] = useState(null); // { name, token }
+  const [editing, setEditing] = useState(null);     // bot being renamed
+  const [editName, setEditName] = useState('');
+  const [editDesc, setEditDesc] = useState('');
   const [pickFor, setPickFor] = useState(null);       // bot being added to a group
 
   const load = useCallback(async () => {
@@ -50,12 +53,20 @@ export default function BotsScreen({ navigation }) {
     setBusy(false);
   };
 
+  const startEdit = (b) => { setEditing(b); setEditName(b.name || ''); setEditDesc(b.description || ''); };
+  const saveEdit = async () => {
+    setBusy(true);
+    try { await updateBot(editing.id, editName.trim(), editDesc.trim()); setEditing(null); load(); }
+    catch (e) { Alert.alert('Couldn’t save', e.message || 'Try again.'); }
+    setBusy(false);
+  };
+
   const confirmNewToken = (b) => Alert.alert('Make a new token?', `The current token for ${b.name} will stop working straight away. Update whatever uses it.`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'New token', style: 'destructive', onPress: async () => { try { const r = await regenerateBotToken(b.id); setTokenShown({ name: b.name, token: r.token }); load(); } catch (e) { Alert.alert('Couldn’t change the token', e.message); } } },
   ], { cancelable: true });
 
-  const confirmDelete = (b) => Alert.alert('Delete this bot?', `${b.name} will leave all its chats and its token stops working. Its old messages stay.`, [
+  const confirmDelete = (b) => Alert.alert('Delete this bot?', `${b.name} will leave all its chats, its private chat disappears from your list, and its token stops working. Its old messages in groups stay.`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Delete bot', style: 'destructive', onPress: async () => { try { await revokeBot(b.id); load(); } catch (e) { Alert.alert('Couldn’t delete', e.message); } } },
   ], { cancelable: true });
@@ -96,6 +107,7 @@ export default function BotsScreen({ navigation }) {
               </View>
             </View>
             <View style={s.actions}>
+              <TouchableOpacity style={s.action} onPress={() => startEdit(b)}><Text style={s.actionText}>Edit</Text></TouchableOpacity>
               <TouchableOpacity style={s.action} onPress={() => openChat(b)}><Text style={s.actionText}>Chat</Text></TouchableOpacity>
               <TouchableOpacity style={s.action} onPress={() => setPickFor(b)}><Text style={s.actionText}>Add to group</Text></TouchableOpacity>
               <TouchableOpacity style={s.action} onPress={() => confirmNewToken(b)}><Text style={s.actionText}>New token</Text></TouchableOpacity>
@@ -116,6 +128,23 @@ export default function BotsScreen({ navigation }) {
             <TouchableOpacity onPress={() => setCreating(false)}><Text style={s.cancelText}>Cancel</Text></TouchableOpacity>
             <TouchableOpacity onPress={create} disabled={busy || !name.trim() || username.trim().length < 3} accessibilityRole="button" accessibilityLabel="Create bot">
               {busy ? <ActivityIndicator color={colors.primary} /> : <Text style={[s.okText, (!name.trim() || username.trim().length < 3) && { opacity: 0.4 }]}>Create</Text>}
+            </TouchableOpacity>
+          </View>
+        </View></View>
+      </Modal>
+
+      <Modal visible={!!editing} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
+        <View style={s.backdrop}><View style={s.dialog}>
+          <Text style={s.dialogTitle}>Edit bot</Text>
+          <Text style={s.label}>Name</Text>
+          <TextInput style={s.input} value={editName} onChangeText={setEditName} placeholderTextColor={colors.textTertiary} maxLength={40} />
+          <Text style={s.label}>Description (optional)</Text>
+          <TextInput style={s.input} value={editDesc} onChangeText={setEditDesc} placeholderTextColor={colors.textTertiary} maxLength={120} />
+          <Text style={s.warn}>The username @{editing?.username} can’t be changed.</Text>
+          <View style={s.dialogButtons}>
+            <TouchableOpacity onPress={() => setEditing(null)}><Text style={s.cancelText}>Cancel</Text></TouchableOpacity>
+            <TouchableOpacity onPress={saveEdit} disabled={busy || !editName.trim()} accessibilityRole="button" accessibilityLabel="Save bot">
+              {busy ? <ActivityIndicator color={colors.primary} /> : <Text style={[s.okText, !editName.trim() && { opacity: 0.4 }]}>Save</Text>}
             </TouchableOpacity>
           </View>
         </View></View>

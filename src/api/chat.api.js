@@ -212,3 +212,4 @@ export const getPinnedMessages = async (conversationId) => {
 // Personal chat order: ids from top to bottom; chats not listed follow by latest message
 export const setChatOrder = async (conversationIds) => rpc('fc_set_chat_order', { p_ids: conversationIds });
 export const resetChatOrder = async () => rpc('fc_reset_chat_order');
+export const updateBot = async (botId, name, description) => rpc('fc_update_bot', { p_bot_id: botId, p_name: name, p_description: description || null });
