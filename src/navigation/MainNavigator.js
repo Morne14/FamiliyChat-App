@@ -34,6 +34,9 @@ import StarredMessagesScreen from '../screens/profile/StarredMessagesScreen';
 import AdminScreen from '../screens/admin/AdminScreen';
 import BotsScreen from '../screens/admin/BotsScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
+import PlannerScreen from '../screens/main/PlannerScreen';
+import EventEditScreen from '../screens/planner/EventEditScreen';
+import TaskListScreen from '../screens/planner/TaskListScreen';
 import ShareToChatScreen from '../screens/main/ShareToChatScreen';
 import { FEATURES } from '../config';
 import { getPendingShare, clearPendingShare, addShareListener } from '../native/shareIntent';
@@ -64,6 +67,7 @@ function TabNavigator() {
           const icons = {
             Chats: focused ? 'chatbubbles' : 'chatbubbles-outline',
             Status: focused ? 'ellipse' : 'ellipse-outline',
+            Planner: focused ? 'calendar' : 'calendar-outline',
             Calls: focused ? 'call' : 'call-outline',
             Settings: focused ? 'settings' : 'settings-outline',
           };
@@ -72,6 +76,7 @@ function TabNavigator() {
       })}
     >
       <Tab.Screen name="Chats" component={ChatsScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
+      <Tab.Screen name="Planner" component={PlannerScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
       {FEATURES.calls && <Tab.Screen name="Calls" component={CallsScreen} />}
       <Tab.Screen name="Settings" component={SettingsScreen} />
@@ -218,6 +223,8 @@ export default function MainNavigator() {
       <Stack.Screen name="StarredMessages" component={StarredMessagesScreen} />
       <Stack.Screen name="Bots" component={BotsScreen} />
       <Stack.Screen name="ArrangeChats" component={ArrangeChatsScreen} />
+      <Stack.Screen name="EventEdit" component={EventEditScreen} />
+      <Stack.Screen name="TaskList" component={TaskListScreen} />
       <Stack.Screen name="Admin" component={AdminScreen} />
       <Stack.Screen name="ShareToChat" component={ShareToChatScreen} options={{ presentation: 'modal' }} />
     </Stack.Navigator>
