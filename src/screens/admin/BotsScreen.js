@@ -9,7 +9,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatStore } from '../../store';
 import { logError } from '../../utils/logger';
-import { listBots, createBot, regenerateBotToken, revokeBot, updateBot, startBotChat, addBotToChat } from '../../api/chat.api';
+import { listBots, createBot, regenerateBotToken, revokeBot, updateBot, muteConversation, unmuteConversation, startBotChat, addBotToChat } from '../../api/chat.api';
 
 const when = (iso) => {
   if (!iso) return 'never';
@@ -24,6 +24,7 @@ export default function BotsScreen({ navigation }) {
   const { colors } = useTheme();
   const { user } = useAuth();
   const conversations = useChatStore((st) => st.conversations);
+  const updateConversation = useChatStore((st) => st.updateConversation);
   const [bots, setBots] = useState([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -51,6 +52,17 @@ export default function BotsScreen({ navigation }) {
       load();
     } catch (e) { Alert.alert('Couldn’t create the bot', e.message || 'Try again.'); }
     setBusy(false);
+  };
+
+  // The private chat with a bot, if there is one in the list, and whether its notifications are muted
+  const dmOf = (b) => conversations.find((c) => !c.isGroup && c.participants?.some((p) => p.userId === b.id));
+  const toggleMute = async (b) => {
+    const c = dmOf(b);
+    if (!c) { Alert.alert('No chat yet', 'Tap Chat first to open a private chat with this bot, then you can mute it.'); return; }
+    try {
+      if (c.isMuted) await unmuteConversation(c.id); else await muteConversation(c.id, null);
+      updateConversation(c.id, { isMuted: !c.isMuted });
+    } catch (e) { Alert.alert('Couldn’t change notifications', e.message || 'Try again.'); }
   };
 
   const startEdit = (b) => { setEditing(b); setEditName(b.name || ''); setEditDesc(b.description || ''); };
@@ -108,6 +120,7 @@ export default function BotsScreen({ navigation }) {
             </View>
             <View style={s.actions}>
               <TouchableOpacity style={s.action} onPress={() => startEdit(b)}><Text style={s.actionText}>Edit</Text></TouchableOpacity>
+              <TouchableOpacity style={s.action} onPress={() => toggleMute(b)}><Text style={s.actionText}>{dmOf(b)?.isMuted ? 'Unmute' : 'Mute'}</Text></TouchableOpacity>
               <TouchableOpacity style={s.action} onPress={() => openChat(b)}><Text style={s.actionText}>Chat</Text></TouchableOpacity>
               <TouchableOpacity style={s.action} onPress={() => setPickFor(b)}><Text style={s.actionText}>Add to group</Text></TouchableOpacity>
               <TouchableOpacity style={s.action} onPress={() => confirmNewToken(b)}><Text style={s.actionText}>New token</Text></TouchableOpacity>
