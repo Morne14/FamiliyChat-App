@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, Alert, Modal,
+  ScrollView, Alert, Modal, TextInput,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -9,6 +9,7 @@ import { palettes, paletteOrder } from '../../theme/colors';
 import { checkForAppUpdate, describeCurrentVersion } from '../../utils/appUpdates';
 import { useAuth } from '../../contexts/AuthContext';
 import { getPlannerPrefs, setPlannerPrefs } from '../../api/chat.api';
+import { getFeedUrl, setFeedUrl, normaliseFeedUrl, googleEvents } from '../../utils/googleFeed';
 import Avatar from '../../components/common/Avatar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,6 +18,22 @@ export default function SettingsScreen({ navigation }) {
   const { user, logout } = useAuth();
   const [remindHour, setRemindHour] = useState(undefined); // undefined = loading, null = off
   const [hourPicker, setHourPicker] = useState(false);
+  const [gUrl, setGUrl] = useState('');          // saved link ('' = none)
+  const [gEdit, setGEdit] = useState(null);      // text being edited, or null when the box is closed
+  const [gBusy, setGBusy] = useState(false);
+  useEffect(() => { getFeedUrl().then(setGUrl); }, []);
+  const saveGoogle = async () => {
+    setGBusy(true);
+    try {
+      const url = normaliseFeedUrl(gEdit);
+      await setFeedUrl(url);
+      const t = new Date(); const r = await googleEvents(new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth() + 3, 1), { force: true });
+      if (r.error) { await setFeedUrl(''); setGUrl(''); Alert.alert('Couldn’t read that link', r.error); }
+      else { setGUrl(url); setGEdit(null); Alert.alert('Google Calendar linked', `Found ${r.events.length} event${r.events.length === 1 ? '' : 's'} in the next few months. They show in blue in the Planner.`); }
+    } catch (e) { Alert.alert('Couldn’t save', e.message || 'Try again.'); }
+    setGBusy(false);
+  };
+  const removeGoogle = async () => { await setFeedUrl(''); setGUrl(''); setGEdit(null); };
   useEffect(() => { getPlannerPrefs().then((p) => setRemindHour(p?.taskRemindHour ?? null)).catch(() => {}); }, []);
   const hourText = (h) => (h === null ? 'Off' : `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`);
   const chooseHour = async (h) => {
@@ -76,6 +93,7 @@ export default function SettingsScreen({ navigation }) {
     {
       title: 'App',
       items: [
+        { icon: 'logo-google', label: `Google Calendar: ${gUrl ? 'linked' : 'not linked'}`, onPress: () => setGEdit(gUrl) },
         { icon: 'alarm-outline', label: `Task reminders: ${remindHour === undefined ? '…' : hourText(remindHour)}`, onPress: () => setHourPicker(true) },
         { icon: 'cloud-download-outline', label: 'Check for updates', onPress: () => checkForAppUpdate({ manual: true }) },
       ],
@@ -152,6 +170,23 @@ export default function SettingsScreen({ navigation }) {
             <Text style={{ color: colors.textSecondary, fontSize: 12, padding: 12 }}>Uses your phone’s time zone.</Text>
           </View>
         </TouchableOpacity>
+      </Modal>
+      <Modal visible={gEdit !== null} transparent animationType="fade" onRequestClose={() => setGEdit(null)}>
+        <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 }}>
+          <View style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 18 }}>
+            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Show my Google Calendar here</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 8 }}>In Google Calendar on a computer: Settings → your calendar → “Secret address in iCal format”. Copy that link and paste it below. Events appear here read-only. Keep the link private: anyone with it can see your calendar. It is stored only on this phone.</Text>
+            <TextInput value={gEdit || ''} onChangeText={setGEdit} placeholder="https://calendar.google.com/…/basic.ics" placeholderTextColor={colors.textTertiary} autoCapitalize="none" autoCorrect={false}
+              style={{ marginTop: 12, backgroundColor: colors.background, color: colors.text, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: colors.border }} accessibilityLabel="Calendar link" />
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, alignItems: 'center' }}>
+              {gUrl ? <TouchableOpacity onPress={removeGoogle}><Text style={{ color: colors.error, fontSize: 15, padding: 8 }}>Remove</Text></TouchableOpacity> : <View />}
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TouchableOpacity onPress={() => setGEdit(null)}><Text style={{ color: colors.textSecondary, fontSize: 15, padding: 8 }}>Cancel</Text></TouchableOpacity>
+                <TouchableOpacity onPress={saveGoogle} disabled={gBusy || !gEdit} style={{ backgroundColor: colors.primary, borderRadius: 20, paddingHorizontal: 20, paddingVertical: 8, opacity: gBusy || !gEdit ? 0.5 : 1 }} accessibilityRole="button" accessibilityLabel="Save calendar link"><Text style={{ color: '#fff', fontWeight: '700' }}>{gBusy ? 'Checking…' : 'Save'}</Text></TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </View>
       </Modal>
     </SafeAreaView>
   );

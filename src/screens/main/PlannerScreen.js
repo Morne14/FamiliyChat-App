@@ -7,6 +7,9 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { sameDay, startOfDay, clock, dayLabel } from '../../components/planner/WhenPicker';
 import { calList, taskLists, taskListSave } from '../../api/chat.api';
 import { logError } from '../../utils/logger';
+import { googleEvents } from '../../utils/googleFeed';
+
+const GOOGLE_BLUE = '#4285F4';
 
 const WEEK = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -22,6 +25,8 @@ export default function PlannerScreen({ navigation }) {
   const [lists, setLists] = useState([]);
   const [showFamily, setShowFamily] = useState(true);
   const [showMine, setShowMine] = useState(true);
+  const [showGoogle, setShowGoogle] = useState(true);
+  const [google, setGoogle] = useState({ events: [], error: null, linked: false });
   const [refreshing, setRefreshing] = useState(false);
   const [newList, setNewList] = useState(null); // { name, scope }
 
@@ -34,11 +39,12 @@ export default function PlannerScreen({ navigation }) {
       const to = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + 42);
       const [cal, tl] = await Promise.all([calList(gridStart, to), taskLists()]);
       setData(cal || { events: [], tasks: [] }); setLists(Array.isArray(tl) ? tl : []);
+      googleEvents(gridStart, to).then(setGoogle);   // separate on purpose: a slow or broken Google link must never hold up the family calendar
     } catch (e) { logError('screens/main/PlannerScreen.js', e); }
   }, [gridStart]);
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
-  const visibleEvents = data.events.filter((e) => (e.scope === 'FAMILY' ? showFamily : showMine));
+  const visibleEvents = [...data.events.filter((e) => (e.scope === 'FAMILY' ? showFamily : showMine)), ...(showGoogle ? google.events : [])];
   // which days have something on them (events can span several days)
   const marks = useMemo(() => {
     const m = {};
@@ -84,6 +90,8 @@ export default function PlannerScreen({ navigation }) {
             <View style={s.filters}>
               <TouchableOpacity style={[s.filter, showFamily && { backgroundColor: colors.primary }]} onPress={() => setShowFamily((v) => !v)} accessibilityLabel="Toggle family calendar"><Text style={[s.filterText, showFamily && { color: '#fff' }]}>Family</Text></TouchableOpacity>
               <TouchableOpacity style={[s.filter, showMine && { backgroundColor: colors.accent }]} onPress={() => setShowMine((v) => !v)} accessibilityLabel="Toggle my calendar"><Text style={[s.filterText, showMine && { color: '#fff' }]}>Mine</Text></TouchableOpacity>
+              {google.error ? <Text style={[s.itemSub, { alignSelf: 'center', marginLeft: 6 }]}>Google: can’t read link</Text> : null}
+              {google.linked && <TouchableOpacity style={[s.filter, showGoogle && { backgroundColor: GOOGLE_BLUE }]} onPress={() => setShowGoogle((v) => !v)} accessibilityLabel="Toggle Google calendar"><Text style={[s.filterText, showGoogle && { color: '#fff' }]}>Google</Text></TouchableOpacity>}
             </View>
             <View style={s.weekRow}>{WEEK.map((w, i) => <Text key={i} style={s.weekDay}>{w}</Text>)}</View>
             <View style={s.grid}>
@@ -97,6 +105,7 @@ export default function PlannerScreen({ navigation }) {
                     <View style={s.dots}>
                       {mk?.has('FAMILY') && <View style={[s.dot, { backgroundColor: colors.primary }]} />}
                       {mk?.has('PRIVATE') && <View style={[s.dot, { backgroundColor: colors.accent }]} />}
+                      {mk?.has('GOOGLE') && <View style={[s.dot, { backgroundColor: GOOGLE_BLUE }]} />}
                       {mk?.has('TASK') && <View style={[s.dot, { backgroundColor: colors.textSecondary }]} />}
                     </View>
                   </TouchableOpacity>
@@ -108,10 +117,10 @@ export default function PlannerScreen({ navigation }) {
             {dayEvents.length === 0 && dayTasks.length === 0 && <Text style={s.empty}>Nothing planned.</Text>}
             {dayEvents.map((e) => (
               <TouchableOpacity key={e.id + e.startsAt} style={s.item} onPress={() => navigation.navigate('EventEdit', { event: e })} accessibilityLabel={`Event ${e.title}`}>
-                <View style={[s.bar, { backgroundColor: e.scope === 'FAMILY' ? colors.primary : colors.accent }]} />
+                <View style={[s.bar, { backgroundColor: e.scope === 'GOOGLE' ? GOOGLE_BLUE : e.scope === 'FAMILY' ? colors.primary : colors.accent }]} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.itemTitle}>{e.title}{e.isRepeat ? '  ↻' : ''}</Text>
-                  <Text style={s.itemSub}>{timeText(e)}{e.scope === 'PRIVATE' ? '  ·  just me' : `  ·  ${e.creatorName}`}</Text>
+                  <Text style={s.itemSub}>{timeText(e)}{e.scope === 'PRIVATE' ? '  ·  just me' : e.scope === 'GOOGLE' ? '  ·  Google' : `  ·  ${e.creatorName}`}</Text>
                 </View>
               </TouchableOpacity>
             ))}

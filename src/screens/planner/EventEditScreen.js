@@ -16,6 +16,7 @@ export default function EventEditScreen({ navigation, route }) {
   const s = styles(colors);
   const ev = route.params?.event || null;
   const readOnly = !!ev && ev.canEdit === false;
+  const isGoogle = ev?.scope === 'GOOGLE';
   const defStart = () => { const d = route.params?.day ? new Date(route.params.day) : new Date(); d.setHours(Math.max(8, new Date().getHours() + 1), 0, 0, 0); return d; };
 
   // an occurrence of a repeating event is edited as the whole series, so use the series' own first start
@@ -62,14 +63,16 @@ export default function EventEditScreen({ navigation, route }) {
       </View>
       <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 60 }} keyboardShouldPersistTaps="handled">
         <TextInput style={s.titleInput} value={title} onChangeText={setTitle} placeholder="Title" placeholderTextColor={colors.textTertiary} editable={!readOnly} maxLength={200} />
-        {readOnly && <Text style={s.hint}>Created by {ev.creatorName}. Only they or a family admin can change it.</Text>}
+        {readOnly && <Text style={s.hint}>{ev.scope === 'GOOGLE' ? 'From your Google Calendar. Change it in Google Calendar and it updates here.' : `Created by ${ev.creatorName}. Only they or a family admin can change it.`}</Text>}
 
+        {!isGoogle && (<>
         <Text style={s.label}>Calendar</Text>
         <View style={s.row}>
           {[['FAMILY', 'Family'], ['PRIVATE', 'Just me']].map(([v, l]) => (
             <TouchableOpacity key={v} disabled={readOnly} style={[s.pill, scope === v && s.pillOn]} onPress={() => setScope(v)}><Text style={[s.pillText, scope === v && s.pillTextOn]}>{l}</Text></TouchableOpacity>
           ))}
         </View>
+        </>)}
 
         <View style={[s.row, { justifyContent: 'space-between', marginTop: 18 }]}>
           <Text style={s.rowText}>All day</Text>
@@ -78,6 +81,7 @@ export default function EventEditScreen({ navigation, route }) {
         <TouchableOpacity disabled={readOnly} style={s.field} onPress={() => setPicker('start')} accessibilityLabel="Starts"><Text style={s.fieldLabel}>Starts</Text><Text style={s.fieldValue}>{whenLabel(start, allDay)}</Text></TouchableOpacity>
         <TouchableOpacity disabled={readOnly} style={s.field} onPress={() => setPicker('end')} accessibilityLabel="Ends"><Text style={s.fieldLabel}>Ends</Text><Text style={s.fieldValue}>{whenLabel(end, allDay)}</Text></TouchableOpacity>
 
+        {!isGoogle && (<>
         <Text style={s.label}>Repeat</Text>
         <View style={s.wrap}>{REPEATS.map(([v, l]) => (
           <TouchableOpacity key={v} disabled={readOnly} style={[s.pill, repeat === v && s.pillOn]} onPress={() => setRepeat(v)}><Text style={[s.pillText, repeat === v && s.pillTextOn]}>{l}</Text></TouchableOpacity>
@@ -87,7 +91,8 @@ export default function EventEditScreen({ navigation, route }) {
         <View style={s.wrap}>{REMINDERS.map(([v, l]) => (
           <TouchableOpacity key={String(v)} disabled={readOnly} style={[s.pill, remind === v && s.pillOn]} onPress={() => setRemind(v)}><Text style={[s.pillText, remind === v && s.pillTextOn]}>{l}</Text></TouchableOpacity>
         ))}</View>
-        {remind !== null && <Text style={s.hint}>Reminders are saved with the event; sending them as notifications is the next thing I’m adding.</Text>}
+        {remind !== null && <Text style={s.hint}>Everyone this event is shared with gets a notification at that time.</Text>}
+        </>)}
 
         <Text style={s.label}>Notes</Text>
         <TextInput style={[s.titleInput, { minHeight: 90, textAlignVertical: 'top', fontSize: 16 }]} value={notes} onChangeText={setNotes} placeholder="Notes (optional)" placeholderTextColor={colors.textTertiary} multiline editable={!readOnly} maxLength={4000} />
