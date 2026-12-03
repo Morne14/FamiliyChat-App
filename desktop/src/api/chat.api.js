@@ -241,3 +241,7 @@ export const syncTimeZone = async () => { try { const tz = Intl.DateTimeFormat()
 // Google Calendar link kept on the account so phone and desktop mirror each other (owner-only on the server)
 export const getGoogleFeed = async () => (await rpc('fc_get_google_feed')) || '';
 export const setGoogleFeed = async (url) => rpc('fc_set_google_feed', { p_url: url || '' });
+
+// Personal chat order: ids from top to bottom; chats not listed follow by latest message
+export const setChatOrder = async (conversationIds) => rpc('fc_set_chat_order', { p_ids: conversationIds });
+export const resetChatOrder = async () => rpc('fc_reset_chat_order');

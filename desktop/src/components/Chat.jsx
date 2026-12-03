@@ -16,7 +16,7 @@ import Settings from './Settings';
 import { ScheduledListModal, formatWhen } from './Scheduled';
 import Status from './Status';
 import Planner from './Planner';
-import { syncTimeZone } from '../api/chat.api';
+import { syncTimeZone, setChatOrder, resetChatOrder } from '../api/chat.api';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const PAGE = 60;       // messages loaded when a chat opens
@@ -448,6 +448,15 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
     const name = displayOf(conv).name;
     try {
       if (action === 'mute') { await (conv.isMuted ? unmuteConversation(conv.id) : muteConversation(conv.id, null)); }
+      else if (action === 'up' || action === 'down') {
+        // Arrange chats: swap with the neighbour in my own list (your order only; nobody else's changes)
+        const ids = visible.map((c) => c.id);
+        const i = ids.indexOf(conv.id); const j = action === 'up' ? i - 1 : i + 1;
+        if (i < 0 || j < 0 || j >= ids.length) return;
+        [ids[i], ids[j]] = [ids[j], ids[i]];
+        const rest = conversations.filter((c) => !ids.includes(c.id)).map((c) => c.id);
+        await setChatOrder([...ids, ...rest]);
+      } else if (action === 'reset-order') { await resetChatOrder(); }
       else if (action === 'archive') { await (conv.isArchived ? unarchiveConversation(conv.id) : archiveConversation(conv.id)); }
       else if (action === 'block') {
         const other = conv.participants?.find((p) => p.userId !== me.id);
@@ -625,9 +634,12 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
 
       {menu && (
         <div className="menu-backdrop" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null); }}>
-          <div className="ctx-menu" style={{ left: Math.min(menu.x, window.innerWidth - 210), top: Math.min(menu.y, window.innerHeight - 190) }}
+          <div className="ctx-menu" style={{ left: Math.min(menu.x, window.innerWidth - 210), top: Math.min(menu.y, window.innerHeight - 280) }}
             onClick={(e) => e.stopPropagation()}>
             <button onClick={() => chatAction(menu.conv, 'mute')}>{menu.conv.isMuted ? '🔔 Unmute notifications' : '🔕 Mute notifications'}</button>
+            {!search.trim() && <button onClick={() => chatAction(menu.conv, 'up')}>⬆ Move up</button>}
+            {!search.trim() && <button onClick={() => chatAction(menu.conv, 'down')}>⬇ Move down</button>}
+            <button onClick={() => chatAction(menu.conv, 'reset-order')}>↺ Reset chat order</button>
             <button onClick={() => chatAction(menu.conv, 'archive')}>{menu.conv.isArchived ? '📤 Unarchive chat' : '📥 Archive chat'}</button>
             {!menu.conv.isGroup && <button onClick={() => chatAction(menu.conv, 'block')}>⛔ Block {displayOf(menu.conv).name}</button>}
             <button className="danger" onClick={() => chatAction(menu.conv, 'exit')}>{menu.conv.isGroup ? '🚪 Exit group' : '🗑 Delete chat'}</button>
