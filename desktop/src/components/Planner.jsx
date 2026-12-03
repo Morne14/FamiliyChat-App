@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { googleEvents } from '../utils/googleFeed';
 import { calList, calSave, calDelete, taskLists, taskListSave, getTasks, taskSave, taskSetDone, taskDelete } from '../api/chat.api';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -14,6 +15,7 @@ export default function Planner({ onClose }) {
   const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
   const [sel, setSel] = useState(() => new Date());
   const [events, setEvents] = useState([]);
+  const [google, setGoogle] = useState({ events: [], error: null, linked: false });
   const [lists, setLists] = useState([]);
   const [listId, setListId] = useState(null);
   const [tasks, setTasks] = useState([]);
@@ -33,12 +35,13 @@ export default function Planner({ onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [month]);
   useEffect(() => { loadCal(); }, [loadCal]);
+  useEffect(() => { googleEvents(gridStart, gridEnd).then((r) => setGoogle({ ...r, events: r.events.map((e) => ({ ...e, s: new Date(e.startsAt), e: new Date(e.endsAt) })) })); /* eslint-disable-next-line */ }, [month]);
 
   useEffect(() => { taskLists().then((l) => { setLists(l || []); if (l?.length) setListId((x) => x || l[0].id); }).catch((e) => setError(e.message)); }, []);
   const loadTasks = useCallback(async () => { if (!listId) return; try { setTasks(await getTasks(listId, true)); } catch (e) { setError(e.message); } }, [listId]);
   useEffect(() => { loadTasks(); }, [loadTasks]);
 
-  const onDay = (d) => events.filter((e) => { const end = e.allDay ? new Date(e.e.getFullYear(), e.e.getMonth(), e.e.getDate() + 1) : e.e; const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); return e.s < next && end > start; }).sort((a, b) => a.s - b.s);
+  const onDay = (d) => [...events, ...google.events].filter((e) => { const end = e.allDay ? new Date(e.e.getFullYear(), e.e.getMonth(), e.e.getDate() + 1) : e.e; const start = new Date(d.getFullYear(), d.getMonth(), d.getDate()); const next = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); return e.s < next && end > start; }).sort((a, b) => a.s - b.s);
   const dayEvents = onDay(sel);
 
   const addEvent = async () => {
@@ -75,6 +78,7 @@ export default function Planner({ onClose }) {
           <button className={`info-btn small ${tab === 'tasks' ? '' : 'ghost'}`} style={{ marginLeft: 6 }} onClick={() => setTab('tasks')}>Tasks</button>
           <button className="icon-btn" title="Close" onClick={onClose}>✕</button>
         </div>
+        {google.error && <div className="info-error" style={{ padding: '0 16px' }}>Google Calendar: can’t read the link ({google.error})</div>}
         {error && <div className="info-error" style={{ padding: '0 16px' }}>{error}</div>}
         {tab === 'cal' ? (
           <div style={{ display: 'flex', gap: 16, padding: '0 16px 16px', flex: 1, minHeight: 0 }}>
@@ -104,8 +108,8 @@ export default function Planner({ onClose }) {
                 {dayEvents.map((ev) => (
                   <div key={ev.id + ev.startsAt} className="modal-row" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: 600 }}>{ev.title}</div>
-                      <div className="info-dim" style={{ textAlign: 'left' }}>{ev.allDay ? 'All day' : timeLabel(ev.s)} · {ev.scope === 'PRIVATE' ? 'Just me' : 'Family'}</div>
+                      <div style={{ fontWeight: 600, color: ev.scope === 'GOOGLE' ? '#4285F4' : 'inherit' }}>{ev.title}</div>
+                      <div className="info-dim" style={{ textAlign: 'left' }}>{ev.allDay ? 'All day' : timeLabel(ev.s)} · {ev.scope === 'GOOGLE' ? 'Google' : ev.scope === 'PRIVATE' ? 'Just me' : 'Family'}</div>
                     </div>
                     {ev.canEdit !== false && <button className="icon-btn" title="Delete" onClick={() => delEvent(ev)}>🗑</button>}
                   </div>

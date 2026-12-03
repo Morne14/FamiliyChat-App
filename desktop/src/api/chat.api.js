@@ -237,3 +237,7 @@ export const myTasks = async () => ((await rpc('fc_my_tasks')) || []).map(fixTas
 export const getPlannerPrefs = async () => rpc('fc_get_planner_prefs');
 export const setPlannerPrefs = async ({ timeZone, remindHour, clearHour } = {}) => rpc('fc_set_planner_prefs', { p_time_zone: timeZone ?? null, p_remind_hour: remindHour ?? null, p_clear_hour: !!clearHour });
 export const syncTimeZone = async () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz) await setPlannerPrefs({ timeZone: tz }); } catch (e) { /* not worth bothering anyone: tried again next launch */ } };
+
+// Google Calendar link kept on the account so phone and desktop mirror each other (owner-only on the server)
+export const getGoogleFeed = async () => (await rpc('fc_get_google_feed')) || '';
+export const setGoogleFeed = async (url) => rpc('fc_set_google_feed', { p_url: url || '' });

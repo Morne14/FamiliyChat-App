@@ -5,6 +5,7 @@ import {
   adminListUsers, adminSetRole, adminSetActive,
 } from '../api/user.api';
 import { getPlannerPrefs, setPlannerPrefs } from '../api/chat.api';
+import { getFeedUrl, setFeedUrl, normaliseFeedUrl, googleEvents } from '../utils/googleFeed';
 import Avatar from './Avatar';
 import Bots from './Bots';
 import { PALETTES, PALETTE_ORDER, getPalette, applyPalette } from '../utils/theme';
@@ -46,6 +47,19 @@ export default function Settings({ me, onClose, onMeChange, groups = [], onOpenC
     const off = remindHour === '';
     await setPlannerPrefs({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, remindHour: off ? null : Number(remindHour), clearHour: off });
   }, 'Task reminder saved');
+
+  // Google Calendar link (kept on the account, so the phone shows the same one)
+  const [gUrl, setGUrl] = useState('');
+  const [gInput, setGInput] = useState('');
+  useEffect(() => { if (tab === 'google') getFeedUrl(true).then((u) => { setGUrl(u); setGInput(u); }); }, [tab]);
+  const saveGoogle = () => run(async () => {
+    const url = normaliseFeedUrl(gInput);
+    await setFeedUrl(url);
+    const r = await googleEvents(new Date(), new Date(Date.now() + 90 * 864e5), { force: true });
+    if (r.error) { await setFeedUrl(''); setGUrl(''); throw new Error('Couldn’t read that link: ' + r.error); }
+    setGUrl(url); setGInput(url);
+  }, 'Google Calendar linked. It now shows in blue in the Planner, on your phone too.');
+  const removeGoogle = () => run(async () => { await setFeedUrl(''); setGUrl(''); setGInput(''); }, 'Google Calendar unlinked on all your devices');
 
   // colour theme
   const [palette, setPalette] = useState(getPalette());
@@ -117,7 +131,7 @@ export default function Settings({ me, onClose, onMeChange, groups = [], onOpenC
           <button className="icon-btn" title="Close" onClick={onClose}>✕</button>
         </div>
         <div className="tabs" style={{ flexWrap: 'wrap' }}>
-          {[['profile', 'Profile'], ['privacy', 'Privacy'], ['notifications', 'Notifications'], ['theme', 'Theme'], ['password', 'Password'],
+          {[['profile', 'Profile'], ['privacy', 'Privacy'], ['notifications', 'Notifications'], ['google', 'Google Calendar'], ['theme', 'Theme'], ['password', 'Password'],
             ...(isAdmin ? [['family', 'Manage Family'], ['bots', 'Bots']] : [])].map(([k, l]) => (
             <button key={k} className={tab === k ? 'tab on' : 'tab'} onClick={() => { setTab(k); say('', ''); }}>{l}</button>
           ))}
@@ -171,6 +185,18 @@ export default function Settings({ me, onClose, onMeChange, groups = [], onOpenC
               </label>
               <div className="info-dim" style={{ textAlign: 'left' }}>Uses this computer’s time zone. The reminder arrives on your phone.</div>
               <button className="info-btn" disabled={busy} onClick={saveReminder}>Save reminder</button>
+            </div>
+          )}
+
+          {tab === 'google' && (
+            <div className="info-section">
+              <div className="info-dim" style={{ textAlign: 'left' }}>
+                In Google Calendar on a computer: Settings → your calendar → “Secret address in iCal format”. Paste that link below. Events appear read-only, in blue,
+                in the Planner on every device you sign in on. Keep the link private: anyone with it can see your calendar.
+              </div>
+              <input className="info-input" placeholder="https://calendar.google.com/calendar/ical/…" value={gInput} onChange={(e) => setGInput(e.target.value)} />
+              <button className="info-btn" disabled={busy || !gInput.trim()} onClick={saveGoogle}>{gUrl ? 'Update link' : 'Link calendar'}</button>
+              {gUrl && <button className="info-btn danger" disabled={busy} onClick={removeGoogle}>Remove link</button>}
             </div>
           )}
 

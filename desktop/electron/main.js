@@ -120,6 +120,16 @@ app.on('window-all-closed', () => {});
 // means, it just hands it back on click so the renderer can navigate there.
 // Previously only title/body ever crossed this bridge, so a click could only
 // focus the window, never jump to the conversation the message was for.
+// Fetch a calendar (.ics) feed for the renderer: https only, size-capped, text only
+ipcMain.handle('fetch-ics', async (_e, url) => {
+  if (typeof url !== 'string' || !/^https:\/\/[^\s]+$/i.test(url)) throw new Error('Calendar link must start with https://');
+  const res = await fetch(url, { headers: { Accept: 'text/calendar' }, signal: AbortSignal.timeout(20000) });
+  if (!res.ok) throw new Error('Calendar link returned ' + res.status);
+  const text = await res.text();
+  if (text.length > 8 * 1024 * 1024) throw new Error('That calendar is too large');
+  return text;
+});
+
 ipcMain.handle('notify', (_e, { title, body, conversationId }) => {
   if (!Notification.isSupported()) return false;
   const n = new Notification({ title: title || 'FamilyChat', body: body || '' });

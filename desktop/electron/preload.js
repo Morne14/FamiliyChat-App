@@ -13,5 +13,6 @@ contextBridge.exposeInMainWorld('desktop', {
     ipcRenderer.on('notification-click', handler);
     return () => ipcRenderer.removeListener('notification-click', handler);
   },
+  fetchIcs: (url) => ipcRenderer.invoke('fetch-ics', url),
   isDesktop: true,
 });
