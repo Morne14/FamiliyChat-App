@@ -243,3 +243,8 @@ export const taskSave = async (t) => rpc('fc_task_save', {
 export const taskSetDone = async (id, done) => rpc('fc_task_set_done', { p_id: id, p_done: done });
 export const taskDelete = async (id) => rpc('fc_task_delete', { p_id: id });
 export const myTasks = async () => ((await rpc('fc_my_tasks')) || []).map(fixTask);
+
+// Task reminder preferences: the phone's time zone (so "8am" means the person's own 8am) and the hour to be reminded (null = off)
+export const getPlannerPrefs = async () => rpc('fc_get_planner_prefs');
+export const setPlannerPrefs = async ({ timeZone, remindHour, clearHour } = {}) => rpc('fc_set_planner_prefs', { p_time_zone: timeZone ?? null, p_remind_hour: remindHour ?? null, p_clear_hour: !!clearHour });
+export const syncTimeZone = async () => { try { const tz = Intl.DateTimeFormat().resolvedOptions().timeZone; if (tz) await setPlannerPrefs({ timeZone: tz }); } catch (e) { /* not worth bothering anyone: tried again next launch */ } };

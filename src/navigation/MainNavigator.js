@@ -36,6 +36,8 @@ import BotsScreen from '../screens/admin/BotsScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import PlannerScreen from '../screens/main/PlannerScreen';
 import EventEditScreen from '../screens/planner/EventEditScreen';
+import { syncTimeZone } from '../api/chat.api';
+import TaskAddScreen from '../screens/planner/TaskAddScreen';
 import TaskListScreen from '../screens/planner/TaskListScreen';
 import ShareToChatScreen from '../screens/main/ShareToChatScreen';
 import { FEATURES } from '../config';
@@ -52,6 +54,7 @@ const Stack = createNativeStackNavigator();
 
 function TabNavigator() {
   const { colors } = useTheme();
+  useEffect(() => { syncTimeZone(); }, []);
   const conversations = useChatStore((s) => s.conversations);
   // Muted chats don't count towards the tab badge (same rule as the app-icon badge and the desktop tray)
   const totalUnread = conversations.reduce((sum, c) => sum + (c.isMuted ? 0 : (c.unreadCount || 0)), 0);
@@ -225,6 +228,7 @@ export default function MainNavigator() {
       <Stack.Screen name="ArrangeChats" component={ArrangeChatsScreen} />
       <Stack.Screen name="EventEdit" component={EventEditScreen} />
       <Stack.Screen name="TaskList" component={TaskListScreen} />
+      <Stack.Screen name="TaskAdd" component={TaskAddScreen} />
       <Stack.Screen name="Admin" component={AdminScreen} />
       <Stack.Screen name="ShareToChat" component={ShareToChatScreen} options={{ presentation: 'modal' }} />
     </Stack.Navigator>

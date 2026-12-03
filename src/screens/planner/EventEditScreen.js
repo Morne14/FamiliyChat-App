@@ -24,7 +24,7 @@ export default function EventEditScreen({ navigation, route }) {
   const [allDay, setAllDay] = useState(!!ev?.allDay);
   const [start, setStart] = useState(ev ? new Date(ev.originalStartsAt || ev.startsAt) : defStart());
   const [end, setEnd] = useState(() => { if (!ev) { const d = defStart(); d.setHours(d.getHours() + 1); return d; } const dur = new Date(ev.endsAt) - new Date(ev.startsAt); return new Date(new Date(ev.originalStartsAt || ev.startsAt).getTime() + dur); });
-  const [scope, setScope] = useState(ev?.scope || 'FAMILY');
+  const [scope, setScope] = useState(ev?.scope || (route.params?.prefillTitle ? 'PRIVATE' : 'FAMILY'));
   const [repeat, setRepeat] = useState(ev?.repeat || 'NONE');
   const [remind, setRemind] = useState(ev?.remindMin ?? null);
   const [picker, setPicker] = useState(null); // 'start' | 'end'

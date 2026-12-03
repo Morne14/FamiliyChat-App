@@ -1,19 +1,29 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet,
-  ScrollView, Alert,
+  ScrollView, Alert, Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { palettes, paletteOrder } from '../../theme/colors';
 import { checkForAppUpdate, describeCurrentVersion } from '../../utils/appUpdates';
 import { useAuth } from '../../contexts/AuthContext';
+import { getPlannerPrefs, setPlannerPrefs } from '../../api/chat.api';
 import Avatar from '../../components/common/Avatar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 export default function SettingsScreen({ navigation }) {
   const { colors, theme, changeTheme, palette, changePalette } = useTheme();
   const { user, logout } = useAuth();
+  const [remindHour, setRemindHour] = useState(undefined); // undefined = loading, null = off
+  const [hourPicker, setHourPicker] = useState(false);
+  useEffect(() => { getPlannerPrefs().then((p) => setRemindHour(p?.taskRemindHour ?? null)).catch(() => {}); }, []);
+  const hourText = (h) => (h === null ? 'Off' : `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`);
+  const chooseHour = async (h) => {
+    setHourPicker(false);
+    try { await setPlannerPrefs(h === null ? { clearHour: true } : { remindHour: h }); setRemindHour(h); }
+    catch (e) { Alert.alert('Couldn’t save', e.message || 'Try again.'); }
+  };
 
   const handleLogout = () => {
     Alert.alert('Log out', 'Are you sure?', [
@@ -66,6 +76,7 @@ export default function SettingsScreen({ navigation }) {
     {
       title: 'App',
       items: [
+        { icon: 'alarm-outline', label: `Task reminders: ${remindHour === undefined ? '…' : hourText(remindHour)}`, onPress: () => setHourPicker(true) },
         { icon: 'cloud-download-outline', label: 'Check for updates', onPress: () => checkForAppUpdate({ manual: true }) },
       ],
     },
@@ -128,6 +139,20 @@ export default function SettingsScreen({ navigation }) {
 
         <Text style={s.version}>FamilyChat · {describeCurrentVersion()}</Text>
       </ScrollView>
+      <Modal visible={hourPicker} transparent animationType="fade" onRequestClose={() => setHourPicker(false)}>
+        <TouchableOpacity activeOpacity={1} onPress={() => setHourPicker(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 28 }}>
+          <View style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 8 }}>
+            <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', padding: 12 }}>Remind me about tasks due today at…</Text>
+            {[null, 6, 7, 8, 9, 10, 12, 18].map((h) => (
+              <TouchableOpacity key={String(h)} style={{ padding: 14, flexDirection: 'row', justifyContent: 'space-between' }} onPress={() => chooseHour(h)} accessibilityLabel={`Remind at ${hourText(h)}`}>
+                <Text style={{ color: colors.text, fontSize: 16 }}>{hourText(h)}</Text>
+                {remindHour === h && <Ionicons name="checkmark" size={20} color={colors.primary} />}
+              </TouchableOpacity>
+            ))}
+            <Text style={{ color: colors.textSecondary, fontSize: 12, padding: 12 }}>Uses your phone’s time zone.</Text>
+          </View>
+        </TouchableOpacity>
+      </Modal>
     </SafeAreaView>
   );
 }
