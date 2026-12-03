@@ -19,7 +19,7 @@ export default function EventEditScreen({ navigation, route }) {
   const defStart = () => { const d = route.params?.day ? new Date(route.params.day) : new Date(); d.setHours(Math.max(8, new Date().getHours() + 1), 0, 0, 0); return d; };
 
   // an occurrence of a repeating event is edited as the whole series, so use the series' own first start
-  const [title, setTitle] = useState(ev?.title || '');
+  const [title, setTitle] = useState(ev?.title || route.params?.prefillTitle || '');
   const [notes, setNotes] = useState(ev?.notes || '');
   const [allDay, setAllDay] = useState(!!ev?.allDay);
   const [start, setStart] = useState(ev ? new Date(ev.originalStartsAt || ev.startsAt) : defStart());

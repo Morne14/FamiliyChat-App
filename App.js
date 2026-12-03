@@ -42,6 +42,15 @@ Notifications.setNotificationHandler({
 // last was, same as tapping a WhatsApp push.
 const openConversationFromNotification = (response) => {
   const data = response?.notification?.request?.content?.data;
+  // an event reminder opens the Planner instead of a chat
+  if (data?.type === 'reminder') {
+    const goPlanner = (attemptsLeft) => {
+      if (navigationRef.isReady()) navigationRef.navigate('Tabs', { screen: 'Planner' });
+      else if (attemptsLeft > 0) setTimeout(() => goPlanner(attemptsLeft - 1), 300);
+    };
+    goPlanner(15);
+    return;
+  }
   if (!data?.conversationId) return;
   const title = response.notification.request.content.title || '';
   // RootNavigator hasn't necessarily finished its auth check and mounted

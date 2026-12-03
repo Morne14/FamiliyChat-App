@@ -55,11 +55,11 @@ export const updateGroup = async (id, updates) => {
     const uid = (await supabase.auth.getUser()).data.user.id;
     iconUrl = await uploadFile('familychat-media', `groups/${uid}/${Date.now()}.jpg`, updates.icon.uri, 'image/jpeg');
   }
+  // description: null = leave unchanged, '' = clear (the server treats them differently)
   return rpc('fc_update_group', {
     p_conv_id: id,
     p_name: updates.name || null,
     p_icon: typeof iconUrl === 'string' ? iconUrl : null,
-    // null = leave unchanged, '' = clear (the server treats them differently)
     p_description: updates.description ?? null,
   });
 };
@@ -215,9 +215,19 @@ export const resetChatOrder = async () => rpc('fc_reset_chat_order');
 export const updateBot = async (botId, name, description) => rpc('fc_update_bot', { p_bot_id: botId, p_name: name, p_description: description || null });
 
 // Planner: family + private calendar, task lists
-export const calList = async (from, to) => rpc('fc_cal_list', { p_from: from.toISOString(), p_to: to.toISOString() });
+// All-day items are stored as UTC midnight of the calendar day, so everyone sees the same day whatever their time zone.
+// On the way out we convert a local-midnight Date to that; on the way in, back to the viewer's local midnight.
+const wireDay = (d) => new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+const localDay = (v) => { if (!v) return v; const u = new Date(v); return new Date(u.getUTCFullYear(), u.getUTCMonth(), u.getUTCDate()).toISOString(); };
+const fixEvent = (e) => (e && e.allDay ? { ...e, startsAt: localDay(e.startsAt), endsAt: localDay(e.endsAt), ...(e.originalStartsAt ? { originalStartsAt: localDay(e.originalStartsAt) } : {}) } : e);
+const fixTask = (t) => (t && t.dueAt && t.allDay !== false ? { ...t, dueAt: localDay(t.dueAt) } : t);
+export const calList = async (from, to) => {
+  const r = await rpc('fc_cal_list', { p_from: from.toISOString(), p_to: to.toISOString() });
+  return r ? { ...r, events: (r.events || []).map(fixEvent), tasks: (r.tasks || []).map(fixTask) } : r;
+};
 export const calSave = async (e) => rpc('fc_cal_save', {
-  p_id: e.id || null, p_title: e.title, p_notes: e.notes || null, p_starts: e.startsAt.toISOString(), p_ends: e.endsAt.toISOString(),
+  p_id: e.id || null, p_title: e.title, p_notes: e.notes || null,
+  p_starts: (e.allDay ? wireDay(e.startsAt) : e.startsAt).toISOString(), p_ends: (e.allDay ? wireDay(e.endsAt) : e.endsAt).toISOString(),
   p_all_day: !!e.allDay, p_scope: e.scope || 'FAMILY', p_repeat: e.repeat || 'NONE',
   p_repeat_until: e.repeatUntil ? e.repeatUntil.toISOString() : null, p_remind_min: e.remindMin ?? null,
 });
@@ -225,11 +235,11 @@ export const calDelete = async (id) => rpc('fc_cal_delete', { p_id: id });
 export const taskLists = async () => rpc('fc_task_lists');
 export const taskListSave = async (id, name, scope) => rpc('fc_task_list_save', { p_id: id || null, p_name: name, p_scope: scope || 'FAMILY' });
 export const taskListDelete = async (id) => rpc('fc_task_list_delete', { p_id: id });
-export const getTasks = async (listId, includeDone) => rpc('fc_tasks', { p_list_id: listId, p_include_done: !!includeDone });
+export const getTasks = async (listId, includeDone) => ((await rpc('fc_tasks', { p_list_id: listId, p_include_done: !!includeDone })) || []).map(fixTask);
 export const taskSave = async (t) => rpc('fc_task_save', {
-  p_id: t.id || null, p_list_id: t.listId, p_title: t.title, p_notes: t.notes || null, p_due: t.dueAt ? t.dueAt.toISOString() : null,
+  p_id: t.id || null, p_list_id: t.listId, p_title: t.title, p_notes: t.notes || null, p_due: t.dueAt ? ((t.allDay ?? true) ? wireDay(t.dueAt) : t.dueAt).toISOString() : null,
   p_all_day: t.allDay ?? true, p_assignee: t.assigneeId || null, p_repeat: t.repeat || 'NONE',
 });
 export const taskSetDone = async (id, done) => rpc('fc_task_set_done', { p_id: id, p_done: done });
 export const taskDelete = async (id) => rpc('fc_task_delete', { p_id: id });
-export const myTasks = async () => rpc('fc_my_tasks');
+export const myTasks = async () => ((await rpc('fc_my_tasks')) || []).map(fixTask);

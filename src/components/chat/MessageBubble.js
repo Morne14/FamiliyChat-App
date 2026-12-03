@@ -13,6 +13,8 @@ import { formatMessageTime } from '../../utils/formatters';
 import VoiceNote from './VoiceNote';
 import MediaViewer from './MediaViewer';
 import { getMessagePreview } from '../../utils/formatters';
+import { useNavigation } from '@react-navigation/native';
+import { taskLists, taskSave } from '../../api/chat.api';
 import ForwardSheet from './ForwardSheet';
 import LinkPreviewCard from './LinkPreviewCard';
 import RichText from './RichText';
@@ -44,6 +46,20 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const [editText, setEditText] = useState('');
   const [viewerVisible, setViewerVisible] = useState(false);
   const [forwardVisible, setForwardVisible] = useState(false);
+  const nav = useNavigation();
+  const planText = () => (message.type === 'TEXT' ? (message.content || '') : (getMessagePreview(message) || '')).trim().slice(0, 200);
+  const addToCalendar = () => { setMenuVisible(false); nav.navigate('EventEdit', { prefillTitle: planText() }); };
+  const addAsTask = async () => {
+    setMenuVisible(false);
+    const title = planText() || 'Task from chat';
+    const save = async (l) => { try { await taskSave({ listId: l.id, title, allDay: true }); Alert.alert('Task added', `Added to "${l.name}".`); } catch (e) { Alert.alert('Couldn’t add task', e.message || 'Try again.'); } };
+    try {
+      const lists = (await taskLists()) || [];
+      if (!lists.length) { Alert.alert('No task list yet', 'Create a list in the Planner tab first.'); return; }
+      if (lists.length === 1) { await save(lists[0]); return; }
+      Alert.alert('Add to which list?', undefined, [...lists.slice(0, 2).map((l) => ({ text: l.name, onPress: () => save(l) })), { text: 'Cancel', style: 'cancel' }]);
+    } catch (e) { Alert.alert('Couldn’t add task', e.message || 'Try again.'); }
+  };
 
   // Media lives in a private bucket — sign once and reuse for bubble, voice note and viewer
   const mediaUri = useSignedUrl(message.mediaUrl);
@@ -379,6 +395,8 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                 ...(isViewableMedia && !isDeleted
                   ? [{ label: 'Save', icon: 'download-outline', onPress: () => { handleSaveMedia(); setMenuVisible(false); } }]
                   : []),
+                { label: 'Add to calendar', icon: 'calendar-outline', onPress: addToCalendar },
+                { label: 'Add as task', icon: 'checkbox-outline', onPress: addAsTask },
                 { label: 'Forward', icon: 'arrow-redo-outline', onPress: () => { setMenuVisible(false); setForwardVisible(true); } },
                 ...(isOwn ? [{ label: 'Delete for everyone', icon: 'trash', onPress: () => { handleDelete(true); setMenuVisible(false); } }] : []),
                 { label: 'Delete for me', icon: 'trash-outline', onPress: () => { handleDelete(false); setMenuVisible(false); } },
