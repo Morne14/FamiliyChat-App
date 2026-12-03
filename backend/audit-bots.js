@@ -15,7 +15,7 @@ const ok = (x, m) => { if (!x) throw new Error('assertion: ' + m); };
 
 (async () => {
   await c.connect();
-  const us = (await c.query(`select id,name,role from familychat."User" where "isActive" and not "isBot" order by (role='ADMIN') desc, name`)).rows;
+  const us = (await c.query(`select id,name,role from familychat."User" where "isActive" and not "isBot" and email not like '%example.com' order by (role='ADMIN') desc, name`)).rows;
   const [A, B] = us; // Morne (admin), Chanel (member)
   await c.query('begin');
   let bot, token, dm, grp;

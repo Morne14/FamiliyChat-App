@@ -7,10 +7,11 @@ const ok=(x,m)=>{if(!x)throw new Error(m)};
 (async()=>{await c.connect();
 await c.query(fs.readFileSync('../scheduled-messages.sql','utf8'));
 console.log('applied; cron:',JSON.stringify((await c.query("select jobname,schedule,active from cron.job where jobname='fc-send-scheduled'")).rows));
-const us=(await c.query(`select id,name from familychat."User" where "isActive" order by name`)).rows;const [B,C,A]=us; // Chanel, Kaylee, Morne
+const us=(await c.query(`select id,name from familychat."User" where "isActive" and not "isBot" and email not like '%example.com' order by name`)).rows;const [B,C,A]=us; // Chanel, Kaylee, Morne
 const grp=(await c.query(`select cp."conversationId" id from familychat."ConversationParticipant" cp join familychat."Conversation" cv on cv.id=cp."conversationId" where cv."isGroup" and cp."leftAt" is null group by 1 having count(*)>=3 limit 1`)).rows[0].id;
 await c.query('begin');await asUser(A.id);
-const future=new Date(Date.now()+3600e3).toISOString();let sid;
+const future=(await c.query("select (now()+interval '1 hour') t")).rows[0].t.toISOString(); // the DATABASE's clock, not this PC's
+let sid;
 await t('schedule a message',async()=>{const r=await call('fc_schedule_message',grp,'  see you at dinner  ',future,null);sid=r.id;ok(sid&&r.content==='see you at dinner','trimmed + id');});
 await t('past time is refused',()=>call('fc_schedule_message',grp,'x',new Date(Date.now()-60e3).toISOString(),null),true);
 await t('empty message is refused',()=>call('fc_schedule_message',grp,'   ',future,null),true);

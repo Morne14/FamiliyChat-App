@@ -41,11 +41,11 @@ export const updateGroup = async (id, updates) => {
     const uid = (await supabase.auth.getUser()).data.user.id;
     iconUrl = await uploadFile('familychat-media', `groups/${uid}/${Date.now()}.jpg`, updates.icon, updates.icon.type || 'image/jpeg');
   }
+  // description: null = leave unchanged, '' = clear (the server treats them differently)
   return rpc('fc_update_group', {
     p_conv_id: id,
     p_name: updates.name || null,
     p_icon: iconUrl,
-    // null = leave unchanged, '' = clear (the server treats them differently)
     p_description: updates.description ?? null,
   });
 };
