@@ -1,15 +1,37 @@
 import ICAL from 'ical.js';
 import { secureStorage } from '../lib/secureStorage';
 import { logError } from './logger';
+import { getGoogleFeed, setGoogleFeed } from '../api/chat.api';
 
 // Read-only Google Calendar (or any calendar) import through the calendar's private "secret address in iCal format" link.
-// The link is a secret: it lives only on this phone (secure storage), never on the server.
+// The link is a secret. It is saved on the person's own account (owner-only on the server) so phone and desktop show the same calendar,
+// and kept in secure storage here too so the calendar still works offline.
 const KEY = 'fc_google_ics_url';
 const TTL = 10 * 60 * 1000;
 let cache = { url: null, at: 0, text: null };
 
-export const getFeedUrl = async () => { try { return (await secureStorage.getItem(KEY)) || ''; } catch { return ''; } };
-export const setFeedUrl = async (url) => { cache = { url: null, at: 0, text: null }; if (url) await secureStorage.setItem(KEY, url); else await secureStorage.removeItem(KEY); };
+const localUrl = async () => { try { return (await secureStorage.getItem(KEY)) || ''; } catch { return ''; } };
+let urlMemo = { at: 0, url: null };
+// Account first (so a link added on another device appears here); a phone that only has it locally uploads it once.
+export const getFeedUrl = async () => {
+  if (urlMemo.url !== null && Date.now() - urlMemo.at < 60000) return urlMemo.url;
+  const local = await localUrl();
+  let url = local;
+  try {
+    const server = await getGoogleFeed();
+    const synced = (await secureStorage.getItem(KEY + '_synced')) === '1';
+    if (server) { url = server; if (server !== local) await secureStorage.setItem(KEY, server); await secureStorage.setItem(KEY + '_synced', '1'); }
+    else if (local && !synced) { await setGoogleFeed(local); await secureStorage.setItem(KEY + '_synced', '1'); }   // first time: share this phone's link with the account
+    else if (local) { url = ''; await secureStorage.removeItem(KEY); }                                                 // it was removed on another device
+  } catch { /* offline or signed out: use what is on this phone */ }
+  urlMemo = { at: Date.now(), url };
+  return url;
+};
+export const setFeedUrl = async (url) => {
+  cache = { url: null, at: 0, text: null }; urlMemo = { at: 0, url: null };
+  if (url) await secureStorage.setItem(KEY, url); else await secureStorage.removeItem(KEY);
+  try { await setGoogleFeed(url || ''); await secureStorage.setItem(KEY + '_synced', '1'); } catch (e) { logError('utils/googleFeed.js', e); }
+};
 
 export const normaliseFeedUrl = (u) => {
   const t = String(u || '').trim().replace(/^webcal:/i, 'https:');
