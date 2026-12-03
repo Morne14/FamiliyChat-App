@@ -15,6 +15,8 @@ import { saveMedia } from '../utils/download';
 import Settings from './Settings';
 import { ScheduledListModal, formatWhen } from './Scheduled';
 import Status from './Status';
+import Planner from './Planner';
+import { syncTimeZone } from '../api/chat.api';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const PAGE = 60;       // messages loaded when a chat opens
@@ -39,6 +41,8 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
   const [showNew, setShowNew] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showStatus, setShowStatus] = useState(false);
+  const [showPlanner, setShowPlanner] = useState(false);
+  useEffect(() => { syncTimeZone(); }, []);
   const [menu, setMenu] = useState(null);            // { x, y, conv } context menu for a chat
   const [showArchived, setShowArchived] = useState(false);
   const [replyTo, setReplyTo] = useState(null);
@@ -496,6 +500,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
         <div className="sidebar-head">
           <Avatar uri={me.avatar} name={me.name} size={38} />
           <div className="sidebar-title">{me.name}</div>
+          <button className="icon-btn" title="Planner" onClick={() => setShowPlanner(true)}>📅</button>
           <button className="icon-btn" title="Status" onClick={() => setShowStatus(true)}>◔</button>
           <button className="icon-btn" title="New chat or group" onClick={() => setShowNew(true)}>＋</button>
           <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}>⚙</button>
@@ -615,6 +620,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
           groups={conversations.filter((c) => c.isGroup && c.name !== 'Saved messages' && (c.participants || []).some((p) => p.userId === me.id && p.role === 'ADMIN'))}
           onOpenChat={async (id) => { setShowSettings(false); await loadConversations(); openConversation(id); }} />
       )}
+      {showPlanner && <Planner onClose={() => setShowPlanner(false)} />}
       {showStatus && <Status me={me} onClose={() => setShowStatus(false)} />}
 
       {menu && (

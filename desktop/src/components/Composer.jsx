@@ -69,8 +69,10 @@ export default function Composer({ onSend, replyTo, onCancelReply, onSchedule })
   };
 
   const onPaste = (e) => {
+    // Only take over the paste for a real file with no text alongside it (copying from Word/web puts both on the clipboard)
     const file = Array.from(e.clipboardData?.files || [])[0];
-    if (file) { e.preventDefault(); upload(file); }
+    const hasText = !!e.clipboardData?.getData('text/plain');
+    if (file && !hasText) { e.preventDefault(); upload(file); }
   };
 
   const onDrop = (e) => {

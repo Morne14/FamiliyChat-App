@@ -4,6 +4,7 @@ import {
   updateProfile, updatePrivacy, updateNotificationSettings,
   adminListUsers, adminSetRole, adminSetActive,
 } from '../api/user.api';
+import { getPlannerPrefs, setPlannerPrefs } from '../api/chat.api';
 import Avatar from './Avatar';
 import Bots from './Bots';
 import { PALETTES, PALETTE_ORDER, getPalette, applyPalette } from '../utils/theme';
@@ -37,6 +38,14 @@ export default function Settings({ me, onClose, onMeChange, groups = [], onOpenC
     notifyCalls: me.notifyCalls ?? true,
     notifyGroups: me.notifyGroups ?? true,
   });
+
+  // task reminders (hour in your own time zone; '' = off)
+  const [remindHour, setRemindHour] = useState('');
+  useEffect(() => { getPlannerPrefs().then((p) => setRemindHour(p?.taskRemindHour == null ? '' : String(p.taskRemindHour))).catch(() => {}); }, []);
+  const saveReminder = () => run(async () => {
+    const off = remindHour === '';
+    await setPlannerPrefs({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, remindHour: off ? null : Number(remindHour), clearHour: off });
+  }, 'Task reminder saved');
 
   // colour theme
   const [palette, setPalette] = useState(getPalette());
@@ -152,6 +161,16 @@ export default function Settings({ me, onClose, onMeChange, groups = [], onOpenC
               <Toggle label="Message notifications" k="notifyMessages" />
               <Toggle label="Group notifications" k="notifyGroups" />
               <button className="info-btn" disabled={busy} onClick={saveNotif}>Save</button>
+              <div className="info-label" style={{ marginTop: 16 }}>Task reminders</div>
+              <label className="set-row">
+                <span>Remind me about tasks due today at</span>
+                <select className="info-input" style={{ width: 120 }} value={remindHour} onChange={(e) => setRemindHour(e.target.value)}>
+                  <option value="">Off</option>
+                  {Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{`${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`}</option>)}
+                </select>
+              </label>
+              <div className="info-dim" style={{ textAlign: 'left' }}>Uses this computer’s time zone. The reminder arrives on your phone.</div>
+              <button className="info-btn" disabled={busy} onClick={saveReminder}>Save reminder</button>
             </div>
           )}
 

@@ -43,6 +43,21 @@ function createWindow() {
     },
   });
 
+  // Standard Edit menu (Ctrl+C/V/X/A, undo) and a right-click menu, so copy/paste always work even with the menu bar hidden
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { label: 'File', submenu: [{ role: 'quit' }] },
+    { label: 'Edit', submenu: [{ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' }, { role: 'copy' }, { role: 'paste' }, { role: 'pasteAndMatchStyle' }, { role: 'selectAll' }] },
+    { label: 'View', submenu: [{ role: 'reload' }, { role: 'togglefullscreen' }, { role: 'toggleDevTools' }] },
+  ]));
+  mainWindow.webContents.on('context-menu', (_e, p) => {
+    const items = [];
+    if (p.isEditable) items.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut' });
+    if (p.selectionText || p.isEditable) items.push({ role: 'copy' });
+    if (p.isEditable) items.push({ role: 'paste' }, { role: 'selectAll' });
+    else if (p.selectionText) items.push({ role: 'selectAll' });
+    if (items.length) Menu.buildFromTemplate(items).popup();
+  });
+
   if (isDev) {
     mainWindow.loadURL('http://localhost:5273');
   } else {
