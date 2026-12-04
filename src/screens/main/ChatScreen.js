@@ -5,6 +5,7 @@ import {
   Platform, ActivityIndicator, TouchableOpacity, Text, Alert,
 } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
+import { serif } from '../../theme/fonts';
 import { useSocket } from '../../contexts/SocketContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useChatStore } from '../../store';
@@ -412,12 +413,13 @@ const styles = (c) => StyleSheet.create({
   header: {
     backgroundColor: c.headerBg,
     flexDirection: 'row', alignItems: 'center',
-    paddingHorizontal: 4, paddingVertical: 8,
+    paddingHorizontal: 4, paddingVertical: 10,
+    borderBottomWidth: 1, borderBottomColor: c.border,
   },
   backBtn: { padding: 8 },
   headerInfo: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 4 },
   headerText: { flex: 1 },
-  headerName: { fontSize: 16, fontWeight: '600', color: c.headerText },
+  headerName: { fontSize: 20, color: c.headerText, ...(serif ? { fontFamily: serif } : { fontWeight: '600' }) },
   headerStatus: { fontSize: 12, color: c.accent },
   headerActions: { flexDirection: 'row' },
   iconBtn: { padding: 8 },

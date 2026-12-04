@@ -258,7 +258,7 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
               </TouchableOpacity>
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send message" style={s.sendBtn} onPress={sendText}
                 onLongPress={() => setShowSchedule(true)} disabled={sending}>
-                {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={18} color="#fff" />}
+                {sending ? <ActivityIndicator color="#fff" size="small" /> : <Ionicons name="send" size={18} color={colors.accent === '#FFB86B' ? '#1A1208' : '#fff'} />}
               </TouchableOpacity>
             </>
           ) : (
@@ -305,13 +305,14 @@ const styles = (c) => StyleSheet.create({
   attachBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
   input: {
     flex: 1, maxHeight: 120,
-    backgroundColor: c.searchBg, borderRadius: 22,
-    paddingHorizontal: 14, paddingVertical: Platform.OS === 'ios' ? 10 : 6,
-    fontSize: 15,
+    backgroundColor: c.searchBg, borderRadius: 24,
+    borderWidth: 1, borderColor: c.border,
+    paddingHorizontal: 18, paddingVertical: Platform.OS === 'ios' ? 11 : 8,
+    fontSize: 16,
   },
   scheduleBtn: { width: 36, height: 40, alignItems: 'center', justifyContent: 'center' },
   sendBtn: {
-    width: 40, height: 40, borderRadius: 20,
+    width: 42, height: 42, borderRadius: 21,
     backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center',
   },
   recordingRow: { flexDirection: 'row', alignItems: 'center', padding: 8, gap: 12 },
