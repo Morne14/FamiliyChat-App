@@ -5,6 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
 import { serif } from '../../theme/fonts';
+import PressScale from '../../components/common/PressScale';
 import { sameDay, startOfDay, clock, dayLabel } from '../../components/planner/WhenPicker';
 import { calList, taskLists, taskListSave } from '../../api/chat.api';
 import { logError } from '../../utils/logger';
@@ -117,22 +118,22 @@ export default function PlannerScreen({ navigation }) {
             <Text style={s.dayHeading}>{dayLabel(selected)}</Text>
             {dayEvents.length === 0 && dayTasks.length === 0 && <Text style={s.empty}>Nothing planned.</Text>}
             {dayEvents.map((e) => (
-              <TouchableOpacity key={e.id + e.startsAt} style={s.item} onPress={() => navigation.navigate('EventEdit', { event: e })} accessibilityLabel={`Event ${e.title}`}>
+              <PressScale key={e.id + e.startsAt} style={s.item} onPress={() => navigation.navigate('EventEdit', { event: e })} accessibilityLabel={`Event ${e.title}`}>
                 <View style={[s.bar, { backgroundColor: e.scope === 'GOOGLE' ? GOOGLE_BLUE : e.scope === 'FAMILY' ? colors.primary : colors.accent }]} />
                 <View style={{ flex: 1 }}>
                   <Text style={s.itemTitle}>{e.title}{e.isRepeat ? '  ↻' : ''}</Text>
                   <Text style={s.itemSub}>{timeText(e)}{e.scope === 'PRIVATE' ? '  ·  just me' : e.scope === 'GOOGLE' ? '  ·  Google' : `  ·  ${e.creatorName}`}</Text>
                 </View>
-              </TouchableOpacity>
+              </PressScale>
             ))}
             {dayTasks.map((t) => (
-              <TouchableOpacity key={t.id} style={s.item} onPress={() => navigation.navigate('TaskList', { listId: t.listId, name: t.listName, canEdit: false })} accessibilityLabel={`Task ${t.title}`}>
+              <PressScale key={t.id} style={s.item} onPress={() => navigation.navigate('TaskList', { listId: t.listId, name: t.listName, canEdit: false })} accessibilityLabel={`Task ${t.title}`}>
                 <Ionicons name={t.doneAt ? 'checkbox' : 'square-outline'} size={22} color={colors.textSecondary} style={{ marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={[s.itemTitle, t.doneAt && { textDecorationLine: 'line-through', color: colors.textTertiary }]}>{t.title}</Text>
                   <Text style={s.itemSub}>Task · {t.listName}{t.assigneeName ? ` · ${t.assigneeName}` : ''}</Text>
                 </View>
-              </TouchableOpacity>
+              </PressScale>
             ))}
             <View style={{ height: 90 }} />
           </ScrollView>
