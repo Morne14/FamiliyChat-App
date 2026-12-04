@@ -508,7 +508,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
       <aside className="sidebar">
         <div className="sidebar-head">
           <Avatar uri={me.avatar} name={me.name} size={38} />
-          <div className="sidebar-title">{me.name}</div>
+          <div className="sidebar-title" title={me.name}>Chats</div>
           <button className="icon-btn" title="Planner" onClick={() => setShowPlanner(true)}>📅</button>
           <button className="icon-btn" title="Status" onClick={() => setShowStatus(true)}>◔</button>
           <button className="icon-btn" title="New chat or group" onClick={() => setShowNew(true)}>＋</button>
