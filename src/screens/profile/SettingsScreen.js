@@ -5,6 +5,7 @@ import {
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
+import { serif } from '../../theme/fonts';
 import { palettes, paletteOrder } from '../../theme/colors';
 import { checkForAppUpdate, describeCurrentVersion } from '../../utils/appUpdates';
 import { useAuth } from '../../contexts/AuthContext';
@@ -195,7 +196,7 @@ export default function SettingsScreen({ navigation }) {
 const styles = (c) => StyleSheet.create({
   container: { flex: 1, backgroundColor: c.surfaceAlt },
   header: { backgroundColor: c.headerBg, padding: 16 },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: c.headerText },
+  headerTitle: { fontSize: 34, fontFamily: serif, letterSpacing: -0.5, color: c.headerText },
   profile: {
     flexDirection: 'row', alignItems: 'center', padding: 16,
     backgroundColor: c.background, marginBottom: 8, gap: 14,

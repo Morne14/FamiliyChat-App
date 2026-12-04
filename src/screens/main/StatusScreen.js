@@ -6,6 +6,7 @@ import {
 } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../contexts/ThemeContext';
+import { serif } from '../../theme/fonts';
 import { useAuth } from '../../contexts/AuthContext';
 import { getStatuses, createStatus } from '../../api/status.api';
 import * as ImagePicker from 'expo-image-picker';
@@ -168,7 +169,7 @@ export default function StatusScreen({ navigation }) {
 const styles = (c) => StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
   header: { backgroundColor: c.headerBg, padding: 16 },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: c.headerText },
+  headerTitle: { fontSize: 34, fontFamily: serif, letterSpacing: -0.5, color: c.headerText },
   myStatus: { flexDirection: 'row', alignItems: 'center', padding: 16, borderBottomWidth: 1, borderBottomColor: c.border },
   myAvatarContainer: { position: 'relative' },
   addBtn: { position: 'absolute', bottom: 0, right: 0, width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
