@@ -122,7 +122,7 @@ const styles = (c) => StyleSheet.create({
   rowText: { color: c.text, fontSize: 16 },
   pill: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
   pillOn: { backgroundColor: c.primary, borderColor: c.primary },
-  pillText: { color: c.text, fontSize: 14 }, pillTextOn: { color: '#fff', fontWeight: '700' },
+  pillText: { color: c.text, fontSize: 14 }, pillTextOn: { color: c.background, fontWeight: '700' },
   field: { flexDirection: 'row', justifyContent: 'space-between', backgroundColor: c.surface, borderRadius: 12, padding: 14, marginTop: 10, borderWidth: 1, borderColor: c.border },
   fieldLabel: { color: c.textSecondary, fontSize: 15 }, fieldValue: { color: c.text, fontSize: 15, fontWeight: '600' },
   delete: { marginTop: 30, alignItems: 'center', padding: 14 },

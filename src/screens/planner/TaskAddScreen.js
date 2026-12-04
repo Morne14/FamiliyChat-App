@@ -94,7 +94,7 @@ const styles = (c) => StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
   pillOn: { backgroundColor: c.primary, borderColor: c.primary },
-  pillText: { color: c.text, fontSize: 14 }, pillTextOn: { color: '#fff', fontWeight: '700' },
+  pillText: { color: c.text, fontSize: 14 }, pillTextOn: { color: c.background, fontWeight: '700' },
   field: { backgroundColor: c.surface, borderRadius: 12, padding: 14, borderWidth: 1, borderColor: c.border },
   fieldValue: { color: c.text, fontSize: 15, fontWeight: '600' },
 });

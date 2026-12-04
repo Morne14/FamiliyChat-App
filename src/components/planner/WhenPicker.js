@@ -89,7 +89,7 @@ const styles = (c) => StyleSheet.create({
   title: { color: c.text, fontSize: 18, fontWeight: '700' },
   chip: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 18, backgroundColor: c.background, borderWidth: 1, borderColor: c.border },
   chipOn: { backgroundColor: c.primary, borderColor: c.primary },
-  chipText: { color: c.text, fontSize: 14 }, chipTextOn: { color: '#fff', fontWeight: '700' },
+  chipText: { color: c.text, fontSize: 14 }, chipTextOn: { color: c.background, fontWeight: '700' },
   timeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginTop: 14 },
   stepper: { alignItems: 'center', width: 70 },
   stepBtn: { padding: 6 }, stepValue: { color: c.text, fontSize: 34, fontWeight: '600' },
@@ -100,5 +100,5 @@ const styles = (c) => StyleSheet.create({
   buttons: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 16 },
   clear: { color: c.textSecondary, fontSize: 15, padding: 8 },
   ok: { backgroundColor: c.primary, borderRadius: 22, paddingHorizontal: 30, paddingVertical: 12 },
-  okText: { color: '#fff', fontWeight: '700', fontSize: 16 },
+  okText: { color: c.background, fontWeight: '700', fontSize: 16 },
 });

@@ -69,7 +69,7 @@ export default function TaskListScreen({ navigation, route }) {
       {!mine && (
         <View style={s.addRow}>
           <TextInput style={s.addInput} value={text} onChangeText={setText} placeholder="Add a task" placeholderTextColor={colors.textTertiary} onSubmitEditing={add} returnKeyType="done" maxLength={300} />
-          <TouchableOpacity onPress={add} disabled={!text.trim()} style={[s.addBtn, !text.trim() && { opacity: 0.4 }]} accessibilityRole="button" accessibilityLabel="Add task"><Ionicons name="add" size={26} color="#fff" /></TouchableOpacity>
+          <TouchableOpacity onPress={add} disabled={!text.trim()} style={[s.addBtn, !text.trim() && { opacity: 0.4 }]} accessibilityRole="button" accessibilityLabel="Add task"><Ionicons name="add" size={26} color={colors.background} /></TouchableOpacity>
         </View>
       )}
 
@@ -146,6 +146,6 @@ const styles = (c) => StyleSheet.create({
   fieldValue: { color: c.text, fontSize: 15, fontWeight: '600' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   pill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, backgroundColor: c.background, borderWidth: 1, borderColor: c.border },
-  pillOn: { backgroundColor: c.primary, borderColor: c.primary }, pillText: { color: c.text, fontSize: 14 }, pillTextOn: { color: '#fff', fontWeight: '700' },
+  pillOn: { backgroundColor: c.primary, borderColor: c.primary }, pillText: { color: c.text, fontSize: 14 }, pillTextOn: { color: c.background, fontWeight: '700' },
   sheetButtons: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 26 },
 });
