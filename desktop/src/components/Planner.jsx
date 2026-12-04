@@ -21,6 +21,7 @@ export default function Planner({ onClose }) {
   const [tasks, setTasks] = useState([]);
   const [error, setError] = useState('');
   const [title, setTitle] = useState('');
+  const [remind, setRemind] = useState('10');   // minutes before, '' = none
   const [time, setTime] = useState('');      // '' = all day
   const [scope, setScope] = useState('PRIVATE');
   const [taskTitle, setTaskTitle] = useState('');
@@ -49,7 +50,7 @@ export default function Planner({ onClose }) {
     const base = new Date(sel.getFullYear(), sel.getMonth(), sel.getDate());
     let startsAt = base, endsAt = base, allDay = true;
     if (time) { const [h, m] = time.split(':').map(Number); startsAt = new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m); endsAt = new Date(startsAt.getTime() + 3600e3); allDay = false; }
-    try { await calSave({ title: title.trim(), startsAt, endsAt, allDay, scope }); setTitle(''); setTime(''); await loadCal(); } catch (e) { setError(e.message || 'Could not save'); }
+    try { await calSave({ title: title.trim(), startsAt, endsAt, allDay, scope, remindMin: !allDay && remind !== '' ? Number(remind) : null }); setTitle(''); setTime(''); await loadCal(); } catch (e) { setError(e.message || 'Could not save'); }
   };
   const delEvent = async (ev) => { if (!window.confirm(`Delete "${ev.title}"?`)) return; try { await calDelete(ev.id); await loadCal(); } catch (e) { setError(e.message); } };
 
@@ -123,6 +124,9 @@ export default function Planner({ onClose }) {
                     <option value="PRIVATE">Just me</option><option value="FAMILY">Family</option>
                   </select>
                 </div>
+                <select className="info-input" value={remind} onChange={(e) => setRemind(e.target.value)} title="Reminder (timed events only)">
+                  <option value="">No reminder</option><option value="0">Remind at the time</option><option value="10">Remind 10 min before</option><option value="60">Remind 1 hour before</option><option value="1440">Remind 1 day before</option>
+                </select>
                 <button className="info-btn wide" onClick={addEvent}>Add to {DAYS[sel.getDay()]} {sel.getDate()}</button>
               </div>
             </div>
