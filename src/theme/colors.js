@@ -95,6 +95,14 @@ export const palettes = {
       chatBg: '#0F1419', bubbleOwn: '#2B5278', bubbleOther: '#212B36', headerBg: '#1A222C', border: '#212B36', tabBar: '#1A222C', tabBarActive: '#4C9BE8',
       inputBg: '#1A222C', searchBg: '#212B36', online: '#4C9BE8', tickRead: '#4C9BE8', statusViewed: '#4C9BE8' },
   },
+  nocturne: {
+    name: 'Nocturne (always dark)', swatch: '#FFB86B', forceDark: true,
+    light: {},
+    dark: { primary: '#FFB86B', primaryLight: '#FFB86B', accent: '#FFB86B', accentLight: '#4A2F22', background: '#0E1015', surface: '#151821', surfaceAlt: '#1D212C',
+      chatBg: '#0B0C10', bubbleOwn: '#5A3326', bubbleOther: '#1D212C', text: '#F4F1EC', textSecondary: '#A9A59D', textTertiary: '#6D6A64', border: '#1B1E27',
+      icon: '#A9A59D', headerBg: '#0E1015', headerText: '#F4F1EC', tabBar: '#151821', tabBarActive: '#FFB86B', tabBarInactive: '#6D6A64', inputBg: '#1D212C',
+      searchBg: '#151821', online: '#7BE0A8', tickRead: '#FFB86B', statusViewed: '#FFB86B' },
+  },
   violet: {
     name: 'Violet', swatch: '#7C4DFF',
     light: { primary: '#4C2A85', primaryLight: '#7C4DFF', accent: '#7C4DFF', accentLight: '#E3D8F6', chatBg: '#F5F1FB', bubbleOwn: '#E3D8F6',
@@ -113,7 +121,7 @@ export const palettes = {
   },
 };
 
-export const paletteOrder = ['classic', 'ocean', 'sunset', 'midnight', 'violet', 'slate'];
+export const paletteOrder = ['nocturne', 'classic', 'ocean', 'sunset', 'midnight', 'violet', 'slate'];
 
 export const buildColors = (paletteId, isDark) => {
   const base = isDark ? colors.dark : colors.light;

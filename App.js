@@ -5,6 +5,7 @@ import { StatusBar } from 'expo-status-bar';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import * as Notifications from 'expo-notifications';
+import { useFonts } from 'expo-font';
 
 import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
 import { AuthProvider } from './src/contexts/AuthContext';
@@ -74,6 +75,7 @@ function ThemedStatusBar() {
 }
 
 export default function App() {
+  useFonts({ InstrumentSerif: require('./assets/fonts/InstrumentSerif-Regular.ttf') });
   useEffect(() => {
     // Capture errors on-device so they can be read from Settings → Debug Log
     initLogger();

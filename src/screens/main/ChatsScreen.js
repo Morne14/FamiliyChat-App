@@ -17,6 +17,7 @@ import Avatar from '../../components/common/Avatar';
 import { formatConversationTime, getMessagePreview } from '../../utils/formatters';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { serif } from '../../theme/fonts';
 
 export default function ChatsScreen({ navigation }) {
   const { colors } = useTheme();
@@ -137,16 +138,16 @@ export default function ChatsScreen({ navigation }) {
   return (
     <SafeAreaView style={s.container}>
       <View style={s.header}>
-        <Text style={s.headerTitle}>FamilyChat</Text>
+        <Text style={s.headerTitle}>Chats</Text>
         <View style={s.headerActions}>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Arrange chats" onPress={() => navigation.navigate('ArrangeChats')} style={s.iconBtn}>
-            <Ionicons name="swap-vertical" size={22} color={colors.headerText} />
+            <Ionicons name="swap-vertical" size={22} color={colors.text} />
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="New chat" onPress={() => navigation.navigate('Contacts')} style={s.iconBtn}>
-            <Ionicons name="person-add-outline" size={22} color={colors.headerText} />
+            <Ionicons name="person-add-outline" size={22} color={colors.text} />
           </TouchableOpacity>
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="New group" onPress={() => navigation.navigate('NewGroup')} style={s.iconBtn}>
-            <Ionicons name="people-outline" size={22} color={colors.headerText} />
+            <Ionicons name="people-outline" size={22} color={colors.text} />
           </TouchableOpacity>
         </View>
       </View>
@@ -191,10 +192,11 @@ export default function ChatsScreen({ navigation }) {
             return (
               <TouchableOpacity
                 style={s.item}
+                activeOpacity={0.7}
                 onPress={() => navigation.navigate('Chat', { conversationId: item.id, title: name })}
                 onLongPress={() => handleLongPress(item, name)}
               >
-                <Avatar uri={avatar} name={name} size={52} />
+                <Avatar uri={avatar} name={name} size={54} soft />
                 <View style={s.itemContent}>
                   <View style={s.itemRow}>
                     <Text style={s.itemName} numberOfLines={1}>{name}</Text>
@@ -213,7 +215,7 @@ export default function ChatsScreen({ navigation }) {
               </TouchableOpacity>
             );
           }}
-          ItemSeparatorComponent={() => <View style={s.separator} />}
+          contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 24 }}
         />
       )}
     </SafeAreaView>
@@ -223,26 +225,25 @@ export default function ChatsScreen({ navigation }) {
 const styles = (c) => StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
   header: {
-    backgroundColor: c.headerBg,
-    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-    paddingHorizontal: 16, paddingVertical: 12,
+    flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between',
+    paddingHorizontal: 20, paddingTop: 14, paddingBottom: 6,
   },
-  headerTitle: { fontSize: 20, fontWeight: '700', color: c.headerText },
-  headerActions: { flexDirection: 'row', gap: 4 },
-  iconBtn: { padding: 8 },
+  headerTitle: { fontSize: 38, color: c.text, fontFamily: serif, letterSpacing: -0.6, lineHeight: 42 },
+  headerActions: { flexDirection: 'row', gap: 8, marginBottom: 4 },
+  iconBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, alignItems: 'center', justifyContent: 'center' },
   searchContainer: {
     flexDirection: 'row', alignItems: 'center', gap: 8,
-    margin: 12, paddingHorizontal: 12, paddingVertical: 8,
-    backgroundColor: c.searchBg, borderRadius: 12,
+    marginHorizontal: 16, marginTop: 10, marginBottom: 10, paddingHorizontal: 14, paddingVertical: 10,
+    backgroundColor: c.searchBg, borderRadius: 16, borderWidth: 1, borderColor: c.border,
   },
   searchInput: { flex: 1, fontSize: 15 },
-  item: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 10, gap: 12 },
+  item: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 11, gap: 14, borderRadius: 20 },
   itemContent: { flex: 1 },
   itemRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
-  itemName: { fontSize: 16, fontWeight: '600', color: c.text, flex: 1 },
+  itemName: { fontSize: 16.5, fontWeight: '500', color: c.text, flex: 1 },
   itemTime: { fontSize: 12, color: c.textTertiary, marginLeft: 8 },
-  itemPreview: { fontSize: 14, color: c.textSecondary, flex: 1 },
-  separator: { height: 1, backgroundColor: c.border, marginLeft: 80 },
+  itemPreview: { fontSize: 14, color: c.textSecondary, flex: 1, marginTop: 2 },
+  separator: { height: 0 },
   archivedRow: {
     flexDirection: 'row', alignItems: 'center', gap: 12,
     paddingHorizontal: 16, paddingVertical: 14,
@@ -251,10 +252,10 @@ const styles = (c) => StyleSheet.create({
   archivedText: { flex: 1, fontSize: 15, color: c.text },
   archivedCount: { fontSize: 13, fontWeight: '600', color: c.textSecondary },
   badge: {
-    backgroundColor: c.accent, borderRadius: 12, minWidth: 22,
-    height: 22, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5,
+    backgroundColor: c.accent, borderRadius: 11, minWidth: 22,
+    height: 22, marginLeft: 8, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 5,
   },
-  badgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  badgeText: { color: '#14110D', fontSize: 11.5, fontWeight: '700' },
   empty: { flex: 1, alignItems: 'center', justifyContent: 'center', paddingBottom: 80 },
   emptyIcon: { fontSize: 64, marginBottom: 16 },
   emptyTitle: { fontSize: 18, fontWeight: '600', color: c.text, marginBottom: 8 },

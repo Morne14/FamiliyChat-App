@@ -8,7 +8,7 @@ const ThemeContext = createContext(null);
 export const ThemeProvider = ({ children }) => {
   const systemScheme = useColorScheme();
   const [theme, setTheme] = useState('system'); // 'light' | 'dark' | 'system'
-  const [palette, setPalette] = useState('classic'); // see theme/colors.js palettes
+  const [palette, setPalette] = useState('nocturne'); // see theme/colors.js palettes
 
   useEffect(() => {
     AsyncStorage.getItem('theme').then((stored) => { if (stored) setTheme(stored); }).catch(() => {});
