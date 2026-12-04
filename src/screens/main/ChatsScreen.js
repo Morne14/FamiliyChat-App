@@ -18,6 +18,7 @@ import { formatConversationTime, getMessagePreview } from '../../utils/formatter
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { serif } from '../../theme/fonts';
+import PressScale from '../../components/common/PressScale';
 
 export default function ChatsScreen({ navigation }) {
   const { colors } = useTheme();
@@ -186,13 +187,13 @@ export default function ChatsScreen({ navigation }) {
               </TouchableOpacity>
             ) : null
           }
-          renderItem={({ item }) => {
+          renderItem={({ item, index }) => {
             const { name, avatar } = getConvDisplay(item);
             const preview = getMessagePreview(item.lastMessage);
             return (
-              <TouchableOpacity
+              <PressScale
                 style={s.item}
-                activeOpacity={0.7}
+                delay={Math.min(index, 8) * 30}
                 onPress={() => navigation.navigate('Chat', { conversationId: item.id, title: name })}
                 onLongPress={() => handleLongPress(item, name)}
               >
@@ -212,7 +213,7 @@ export default function ChatsScreen({ navigation }) {
                     {item.isMuted && <Ionicons name="volume-mute" size={14} color={colors.textTertiary} />}
                   </View>
                 </View>
-              </TouchableOpacity>
+              </PressScale>
             );
           }}
           contentContainerStyle={{ paddingHorizontal: 8, paddingBottom: 24 }}
