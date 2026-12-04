@@ -105,7 +105,7 @@ export default function RegisterScreen({ navigation }) {
           secureTextEntry={!showPassword} autoCapitalize="none" color={colors.text} />
 
         <TouchableOpacity style={s.btn} onPress={handleRegister} disabled={loading}>
-          {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Create Account</Text>}
+          {loading ? <ActivityIndicator color={colors.background} /> : <Text style={s.btnText}>Create Account</Text>}
         </TouchableOpacity>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -130,5 +130,5 @@ const styles = (c) => StyleSheet.create({
   passwordRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   eyeBtn: { padding: 14 },
   btn: { backgroundColor: c.accent, borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 24 },
-  btnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  btnText: { color: c.background, fontSize: 16, fontWeight: '700' },
 });

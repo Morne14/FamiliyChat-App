@@ -70,7 +70,7 @@ export default function LoginScreen({ navigation }) {
           </TouchableOpacity>
 
           <TouchableOpacity style={s.btn} onPress={handleLogin} disabled={loading}>
-            {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Log In</Text>}
+            {loading ? <ActivityIndicator color={colors.background} /> : <Text style={s.btnText}>Log In</Text>}
           </TouchableOpacity>
 
           <View style={s.registerRow}>
@@ -114,6 +114,6 @@ const styles = (c) => StyleSheet.create({
     alignItems: 'center',
     marginTop: 8,
   },
-  btnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  btnText: { color: c.background, fontSize: 16, fontWeight: '700' },
   registerRow: { flexDirection: 'row', justifyContent: 'center', marginTop: 24 },
 });

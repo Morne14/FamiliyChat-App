@@ -29,7 +29,7 @@ export default function PendingApprovalScreen() {
         before you can chat. If you think this is a mistake, ask them to check Settings → Manage Family.
       </Text>
       <TouchableOpacity style={s.primaryBtn} onPress={check} disabled={checking}>
-        {checking ? <ActivityIndicator color="#fff" /> : <Text style={s.primaryText}>Check again</Text>}
+        {checking ? <ActivityIndicator color={colors.background} /> : <Text style={s.primaryText}>Check again</Text>}
       </TouchableOpacity>
       {stillPending && !checking && <Text style={s.hint}>Not approved yet.</Text>}
       <TouchableOpacity onPress={logout} style={s.linkBtn}>
@@ -44,7 +44,7 @@ const styles = (c) => StyleSheet.create({
   title: { fontSize: 22, fontWeight: '700', color: c.text, marginTop: 16 },
   body: { fontSize: 15, color: c.textSecondary, textAlign: 'center', marginTop: 12, lineHeight: 22 },
   primaryBtn: { backgroundColor: c.accent, borderRadius: 24, paddingHorizontal: 36, paddingVertical: 13, marginTop: 28, minWidth: 160, alignItems: 'center' },
-  primaryText: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  primaryText: { color: c.background, fontWeight: '700', fontSize: 15 },
   hint: { color: c.textTertiary, marginTop: 12, fontSize: 13 },
   linkBtn: { marginTop: 20, padding: 8 },
   linkText: { color: c.textSecondary, fontSize: 14 },

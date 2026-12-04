@@ -50,7 +50,7 @@ export default function ForgotPasswordScreen({ navigation }) {
             placeholder="Enter your email" placeholderTextColor={colors.textTertiary}
             keyboardType="email-address" autoCapitalize="none" color={colors.text} />
           <TouchableOpacity style={s.btn} onPress={handleSubmit} disabled={loading}>
-            {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Send Reset Link</Text>}
+            {loading ? <ActivityIndicator color={colors.background} /> : <Text style={s.btnText}>Send Reset Link</Text>}
           </TouchableOpacity>
         </View>
       )}
@@ -72,5 +72,5 @@ const styles = (c) => StyleSheet.create({
     borderRadius: 12, padding: 14, fontSize: 15, marginBottom: 16,
   },
   btn: { backgroundColor: c.accent, borderRadius: 14, padding: 16, alignItems: 'center' },
-  btnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  btnText: { color: c.background, fontSize: 16, fontWeight: '700' },
 });

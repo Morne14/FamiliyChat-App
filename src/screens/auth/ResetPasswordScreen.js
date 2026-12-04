@@ -45,7 +45,7 @@ export default function ResetPasswordScreen() {
         secureTextEntry placeholder="Repeat password"
         placeholderTextColor={colors.textTertiary} autoCapitalize="none" color={colors.text} />
       <TouchableOpacity style={s.btn} onPress={handleReset} disabled={loading}>
-        {loading ? <ActivityIndicator color="#fff" /> : <Text style={s.btnText}>Reset Password</Text>}
+        {loading ? <ActivityIndicator color={colors.background} /> : <Text style={s.btnText}>Reset Password</Text>}
       </TouchableOpacity>
     </KeyboardAvoidingView>
   );
@@ -61,5 +61,5 @@ const styles = (c) => StyleSheet.create({
     borderRadius: 12, padding: 14, fontSize: 15,
   },
   btn: { backgroundColor: c.accent, borderRadius: 14, padding: 16, alignItems: 'center', marginTop: 32 },
-  btnText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  btnText: { color: c.background, fontSize: 16, fontWeight: '700' },
 });
