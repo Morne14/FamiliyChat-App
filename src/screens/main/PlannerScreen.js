@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
+import { serif } from '../../theme/fonts';
 import { sameDay, startOfDay, clock, dayLabel } from '../../components/planner/WhenPicker';
 import { calList, taskLists, taskListSave } from '../../api/chat.api';
 import { logError } from '../../utils/logger';
@@ -88,8 +89,8 @@ export default function PlannerScreen({ navigation }) {
               <TouchableOpacity onPress={() => go(1)} style={s.navBtn} accessibilityLabel="Next month"><Ionicons name="chevron-forward" size={24} color={colors.text} /></TouchableOpacity>
             </View>
             <View style={s.filters}>
-              <TouchableOpacity style={[s.filter, showFamily && { backgroundColor: colors.primary }]} onPress={() => setShowFamily((v) => !v)} accessibilityLabel="Toggle family calendar"><Text style={[s.filterText, showFamily && { color: '#fff' }]}>Family</Text></TouchableOpacity>
-              <TouchableOpacity style={[s.filter, showMine && { backgroundColor: colors.accent }]} onPress={() => setShowMine((v) => !v)} accessibilityLabel="Toggle my calendar"><Text style={[s.filterText, showMine && { color: '#fff' }]}>Mine</Text></TouchableOpacity>
+              <TouchableOpacity style={[s.filter, showFamily && { backgroundColor: colors.primary }]} onPress={() => setShowFamily((v) => !v)} accessibilityLabel="Toggle family calendar"><Text style={[s.filterText, showFamily && { color: colors.background }]}>Family</Text></TouchableOpacity>
+              <TouchableOpacity style={[s.filter, showMine && { backgroundColor: colors.accent }]} onPress={() => setShowMine((v) => !v)} accessibilityLabel="Toggle my calendar"><Text style={[s.filterText, showMine && { color: colors.background }]}>Mine</Text></TouchableOpacity>
               {google.error ? <Text style={[s.itemSub, { alignSelf: 'center', marginLeft: 6 }]}>Google: can’t read link</Text> : null}
               {google.linked && <TouchableOpacity style={[s.filter, showGoogle && { backgroundColor: GOOGLE_BLUE }]} onPress={() => setShowGoogle((v) => !v)} accessibilityLabel="Toggle Google calendar"><Text style={[s.filterText, showGoogle && { color: '#fff' }]}>Google</Text></TouchableOpacity>}
             </View>
@@ -100,7 +101,7 @@ export default function PlannerScreen({ navigation }) {
                 return (
                   <TouchableOpacity key={d.toISOString()} style={s.cell} onPress={() => setSelected(startOfDay(d))} accessibilityLabel={`${dayLabel(d)}${mk ? ', has items' : ''}`}>
                     <View style={[s.num, sel && { backgroundColor: colors.primary }, !sel && isToday && { borderWidth: 1.5, borderColor: colors.primary }]}>
-                      <Text style={[s.numText, !inMonth && { color: colors.textTertiary }, sel && { color: '#fff', fontWeight: '700' }]}>{d.getDate()}</Text>
+                      <Text style={[s.numText, !inMonth && { color: colors.textTertiary }, sel && { color: colors.background, fontWeight: '700' }]}>{d.getDate()}</Text>
                     </View>
                     <View style={s.dots}>
                       {mk?.has('FAMILY') && <View style={[s.dot, { backgroundColor: colors.primary }]} />}
@@ -135,7 +136,7 @@ export default function PlannerScreen({ navigation }) {
             ))}
             <View style={{ height: 90 }} />
           </ScrollView>
-          <TouchableOpacity style={s.fab} onPress={() => navigation.navigate('EventEdit', { day: selected.toISOString() })} accessibilityRole="button" accessibilityLabel="New event"><Ionicons name="add" size={30} color="#fff" /></TouchableOpacity>
+          <TouchableOpacity style={s.fab} onPress={() => navigation.navigate('EventEdit', { day: selected.toISOString() })} accessibilityRole="button" accessibilityLabel="New event"><Ionicons name="add" size={30} color={colors.background} /></TouchableOpacity>
         </>
       ) : (
         <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
@@ -162,7 +163,7 @@ export default function PlannerScreen({ navigation }) {
           <TextInput style={s.input} value={newList?.name || ''} onChangeText={(v) => setNewList((n) => ({ ...n, name: v }))} placeholder="Groceries" placeholderTextColor={colors.textTertiary} maxLength={80} autoFocus />
           <View style={{ flexDirection: 'row', gap: 8, marginTop: 14 }}>
             {[['FAMILY', 'Family'], ['PRIVATE', 'Just me']].map(([v, l]) => (
-              <TouchableOpacity key={v} style={[s.filter, newList?.scope === v && { backgroundColor: colors.primary }]} onPress={() => setNewList((n) => ({ ...n, scope: v }))}><Text style={[s.filterText, newList?.scope === v && { color: '#fff' }]}>{l}</Text></TouchableOpacity>
+              <TouchableOpacity key={v} style={[s.filter, newList?.scope === v && { backgroundColor: colors.primary }]} onPress={() => setNewList((n) => ({ ...n, scope: v }))}><Text style={[s.filterText, newList?.scope === v && { color: colors.background }]}>{l}</Text></TouchableOpacity>
             ))}
           </View>
           <View style={s.dialogButtons}>
@@ -177,31 +178,31 @@ export default function PlannerScreen({ navigation }) {
 
 const styles = (c) => StyleSheet.create({
   container: { flex: 1, backgroundColor: c.background },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: c.headerBg, paddingHorizontal: 16, height: 64 },
-  headerTitle: { color: c.headerText, fontSize: 24, fontWeight: '700' },
-  seg: { flexDirection: 'row', backgroundColor: 'rgba(255,255,255,0.15)', borderRadius: 18, padding: 3 },
-  segBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 15 }, segOn: { backgroundColor: '#fff' },
-  segText: { color: c.headerText, fontSize: 14, fontWeight: '600' }, segTextOn: { color: '#111' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, height: 84, paddingTop: 10 },
+  headerTitle: { color: c.text, fontSize: 38, fontFamily: serif, letterSpacing: -0.6 },
+  seg: { flexDirection: 'row', backgroundColor: c.surface, borderWidth: 1, borderColor: c.border, borderRadius: 20, padding: 3 },
+  segBtn: { paddingHorizontal: 14, paddingVertical: 6, borderRadius: 15 }, segOn: { backgroundColor: c.primary },
+  segText: { color: c.textSecondary, fontSize: 14, fontWeight: '600' }, segTextOn: { color: c.background },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8, paddingTop: 10 },
-  navBtn: { padding: 8 }, monthText: { color: c.text, fontSize: 20, fontWeight: '700' },
+  navBtn: { padding: 8 }, monthText: { color: c.text, fontSize: 26, fontFamily: serif },
   filters: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingVertical: 8 },
   filter: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: 16, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
   filterText: { color: c.text, fontSize: 14, fontWeight: '600' },
   weekRow: { flexDirection: 'row', paddingHorizontal: 6 }, weekDay: { flex: 1, textAlign: 'center', color: c.textSecondary, fontSize: 12, fontWeight: '700', paddingVertical: 4 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: 6 },
   cell: { width: `${100 / 7}%`, alignItems: 'center', paddingVertical: 4, height: 52 },
-  num: { width: 32, height: 32, borderRadius: 16, alignItems: 'center', justifyContent: 'center' }, numText: { color: c.text, fontSize: 15 },
+  num: { width: 36, height: 36, borderRadius: 14, alignItems: 'center', justifyContent: 'center' }, numText: { color: c.text, fontSize: 15 },
   dots: { flexDirection: 'row', gap: 3, height: 6, marginTop: 2 }, dot: { width: 5, height: 5, borderRadius: 3 },
-  dayHeading: { color: c.text, fontSize: 17, fontWeight: '700', paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
+  dayHeading: { color: c.text, fontSize: 24, fontFamily: serif, paddingHorizontal: 16, paddingTop: 16, paddingBottom: 6 },
   empty: { color: c.textSecondary, paddingHorizontal: 16, paddingVertical: 12, textAlign: 'center' },
-  item: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, marginVertical: 4, padding: 12, backgroundColor: c.surface, borderRadius: 12 },
+  item: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 12, marginVertical: 4, padding: 14, backgroundColor: c.surface, borderRadius: 18, borderWidth: 1, borderColor: c.border },
   bar: { width: 4, alignSelf: 'stretch', borderRadius: 2, marginRight: 12 },
   itemTitle: { color: c.text, fontSize: 16, fontWeight: '600' }, itemSub: { color: c.textSecondary, fontSize: 13, marginTop: 2 },
-  fab: { position: 'absolute', right: 20, bottom: 22, width: 58, height: 58, borderRadius: 29, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', elevation: 6 },
+  fab: { position: 'absolute', right: 20, bottom: 22, width: 60, height: 60, borderRadius: 22, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', elevation: 6 },
   listRow: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
   listName: { flex: 1, color: c.text, fontSize: 17, fontWeight: '600' },
   badge: { minWidth: 24, height: 24, borderRadius: 12, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 7, marginRight: 8 },
-  badgeText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  badgeText: { color: c.background, fontSize: 13, fontWeight: '700' },
   newList: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 18 }, newListText: { color: c.primary, fontSize: 16, fontWeight: '700' },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 },
   dialog: { backgroundColor: c.surface, borderRadius: 16, padding: 20 }, dialogTitle: { color: c.text, fontSize: 18, fontWeight: '700', marginBottom: 12 },
