@@ -88,28 +88,27 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
     try {
       // No requestMediaLibraryPermissionsAsync gate: the system photo picker needs no permission, and the
       // gate meant one "Don't allow" blocked photo sending for good (the Alert it showed offered no way out).
+      // No `quality`: setting it makes the picker re-encode, which flattens animated GIFs. compressImage()
+      // shrinks normal photos at upload time and leaves GIFs alone.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.All,
-        quality: 0.8,
+        allowsMultipleSelection: true,
+        selectionLimit: 10,
       });
       if (!result.canceled) {
-        const asset = result.assets[0];
-        const isVideo = asset.type === 'video';
-        const type = isVideo ? 'VIDEO' : 'IMAGE';
-        // On Android asset.fileName is often null; derive from URI
-        const uriParts = asset.uri.split('/');
-        const fallbackName = uriParts[uriParts.length - 1] || (isVideo ? 'video.mp4' : 'photo.jpg');
-        const resolvedName = asset.fileName || fallbackName;
-        // Trust the picker's own mimeType when it gives one; only guess from the
-        // filename when it didn't (see mimeFromName above for why).
-        const mimeType = asset.mimeType || mimeFromName(resolvedName, isVideo ? 'video/mp4' : 'image/jpeg');
-        // Whatever the user had already typed becomes the caption, instead of
-        // being silently discarded when the message switches from TEXT to media.
         const caption = text.trim();
-        send({
-          type,
-          content: caption || null,
-          media: { uri: asset.uri, mimeType, name: resolvedName },
+        result.assets.forEach((asset, i) => {
+          const isVideo = asset.type === 'video';
+          const type = isVideo ? 'VIDEO' : 'IMAGE';
+          const uriParts = asset.uri.split('/');
+          const fallbackName = uriParts[uriParts.length - 1] || (isVideo ? 'video.mp4' : 'photo.jpg');
+          const resolvedName = asset.fileName || fallbackName;
+          const mimeType = asset.mimeType || mimeFromName(resolvedName, isVideo ? 'video/mp4' : 'image/jpeg');
+          send({
+            type,
+            content: i === 0 ? (caption || null) : null,
+            media: { uri: asset.uri, mimeType, name: resolvedName },
+          });
         });
       }
     } catch (e) {

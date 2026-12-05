@@ -124,8 +124,23 @@ export default function ChatScreen({ navigation, route }) {
   useEffect(() => {
     // Mark this conversation as active so badge doesn't increment while viewing
     setActiveConversation(conversationId);
+    // Remember how many were unread BEFORE clearing, so we can open at the first unread message
+    const unread = useChatStore.getState().conversations.find((c) => c.id === conversationId)?.unreadCount || 0;
     clearUnread(conversationId);
-    loadMessages().then(() => setLoading(false));
+    loadMessages().then((data) => {
+      setLoading(false);
+      if (unread > 0 && Array.isArray(data) && data.length) {
+        // data is oldest->newest; first unread = the unread-th newest message from someone else
+        let seen = 0; let target = -1;
+        for (let i = data.length - 1; i >= 0; i--) {
+          if (data[i].senderId !== user.id) { seen++; if (seen === unread) { target = i; break; } }
+        }
+        if (target >= 0 && target < data.length - 1) {
+          const invIdx = data.length - 1 - target;
+          setTimeout(() => flatListRef.current?.scrollToIndex({ index: invIdx, viewPosition: 1, animated: false }), 350);
+        }
+      }
+    });
     // Conversation metadata drives the header status AND whether sender names are
     // shown on messages. This was never fetched, so both were permanently blank.
     getConversation(conversationId).then(setConversation).catch(() => {});
@@ -360,6 +375,10 @@ export default function ChatScreen({ navigation, route }) {
                     )}
                   </>
                 );
+              }}
+              onScrollToIndexFailed={(info) => {
+                flatListRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+                setTimeout(() => flatListRef.current?.scrollToIndex({ index: info.index, viewPosition: 1, animated: false }), 200);
               }}
               onScroll={handleScroll}
               scrollEventThrottle={32}

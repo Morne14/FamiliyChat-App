@@ -44,6 +44,18 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const [editVisible, setEditVisible] = useState(false);
   const [editText, setEditText] = useState('');
   const [viewerVisible, setViewerVisible] = useState(false);
+  // All photos/videos in this chat, so the viewer can swipe through them
+  const [viewerItems, setViewerItems] = useState(null);
+  const [viewerStart, setViewerStart] = useState(0);
+  const openViewer = () => {
+    const all = (useChatStore.getState().messages[message.conversationId] || [])
+      .filter((m) => (m.type === 'IMAGE' || m.type === 'VIDEO') && m.mediaUrl && m.status !== 'failed')
+      .map((m) => ({ id: m.id, mediaUrl: m.mediaUrl, type: m.type }));
+    const i = all.findIndex((m) => m.id === message.id);
+    setViewerItems(i >= 0 ? all : null);
+    setViewerStart(Math.max(i, 0));
+    setViewerVisible(true);
+  };
   const [forwardVisible, setForwardVisible] = useState(false);
   const nav = useNavigation();
   const planText = () => (message.type === 'TEXT' ? (message.content || '') : (getMessagePreview(message) || '')).trim().slice(0, 200);
@@ -254,7 +266,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                 <>
                   <TouchableOpacity
                     activeOpacity={0.85}
-                    onPress={() => setViewerVisible(true)}
+                    onPress={() => openViewer()}
                     onLongPress={() => { if (!message.status) setMenuVisible(true); }}
                   >
                     <Image
@@ -272,7 +284,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                 <>
                   <TouchableOpacity
                     activeOpacity={0.85}
-                    onPress={() => setViewerVisible(true)}
+                    onPress={() => openViewer()}
                     onLongPress={() => { if (!message.status) setMenuVisible(true); }}
                   >
                     <Video
@@ -436,6 +448,8 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
           visible={viewerVisible}
           uri={mediaUri}
           type={message.type}
+          items={viewerItems}
+          startIndex={viewerStart}
           onClose={() => setViewerVisible(false)}
         />
       )}

@@ -1,6 +1,6 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
-  Modal, View, TouchableOpacity, StyleSheet, Dimensions, StatusBar, ActivityIndicator,
+  Modal, View, TouchableOpacity, StyleSheet, Dimensions, StatusBar, ActivityIndicator, FlatList, Text,
 } from 'react-native';
 import { Video, ResizeMode } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
@@ -10,6 +10,8 @@ import {
 import Animated, {
   useAnimatedStyle, useSharedValue, withTiming, runOnJS,
 } from 'react-native-reanimated';
+
+import { useSignedUrl } from '../../utils/media';
 
 const { width, height } = Dimensions.get('window');
 const MAX_SCALE = 4;
@@ -114,7 +116,48 @@ function ZoomableImage({ uri, onClose }) {
  * Fullscreen viewer for a single image or video.
  * Images support pinch/double-tap zoom with pan; videos get native playback controls.
  */
-export default function MediaViewer({ visible, uri, type, onClose }) {
+function PagerPage({ item }) {
+  const uri = useSignedUrl(item.mediaUrl);
+  if (!uri) return <View style={s.page}><ActivityIndicator color="#fff" size="large" /></View>;
+  return (
+    <View style={s.page}>
+      {item.type === 'VIDEO'
+        ? <Video source={{ uri }} style={s.media} resizeMode={ResizeMode.CONTAIN} useNativeControls isLooping={false} />
+        : <ZoomableImage uri={uri} />}
+    </View>
+  );
+}
+
+export default function MediaViewer({ visible, uri, type, onClose, items, startIndex = 0 }) {
+  const [idx, setIdx] = React.useState(startIndex);
+  React.useEffect(() => { if (visible) setIdx(startIndex); }, [visible, startIndex]);
+  if (items && items.length > 1) {
+    return (
+      <Modal visible={!!visible} transparent animationType="fade" onRequestClose={onClose}>
+        <StatusBar hidden />
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <View style={s.backdrop}>
+            <FlatList
+              data={items}
+              horizontal
+              pagingEnabled
+              keyExtractor={(it) => it.id}
+              initialScrollIndex={startIndex}
+              getItemLayout={(_, i) => ({ length: width, offset: width * i, index: i })}
+              showsHorizontalScrollIndicator={false}
+              onMomentumScrollEnd={(e) => setIdx(Math.round(e.nativeEvent.contentOffset.x / width))}
+              renderItem={({ item }) => <PagerPage item={item} />}
+              windowSize={3}
+            />
+            <TouchableOpacity style={s.closeBtn} onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+              <Ionicons name="close" size={30} color="#fff" />
+            </TouchableOpacity>
+            <Text style={s.counter}>{idx + 1} / {items.length}</Text>
+          </View>
+        </GestureHandlerRootView>
+      </Modal>
+    );
+  }
   if (!uri) {
     // Link still being signed (or failed): show a closable loading screen instead of silently doing nothing
     return (
@@ -165,4 +208,6 @@ const s = StyleSheet.create({
     backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 20, padding: 6,
   },
   media: { width, height: height * 0.8 },
+  page: { width, height, justifyContent: 'center', alignItems: 'center' },
+  counter: { position: 'absolute', bottom: 40, alignSelf: 'center', color: '#fff', fontSize: 14, backgroundColor: 'rgba(0,0,0,0.5)', paddingHorizontal: 12, paddingVertical: 4, borderRadius: 12 },
 });
