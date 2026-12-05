@@ -77,8 +77,7 @@ export default function Composer({ onSend, replyTo, onCancelReply, onSchedule })
 
   const onDrop = (e) => {
     e.preventDefault();
-    const file = Array.from(e.dataTransfer?.files || [])[0];
-    if (file) upload(file);
+    Array.from(e.dataTransfer?.files || []).forEach((f) => upload(f));
   };
 
   return (
@@ -97,7 +96,8 @@ export default function Composer({ onSend, replyTo, onCancelReply, onSchedule })
         ref={fileRef}
         type="file"
         style={{ display: 'none' }}
-        onChange={(e) => upload(e.target.files?.[0])}
+        multiple
+        onChange={(e) => { Array.from(e.target.files || []).forEach((f) => upload(f)); }}
       />
 
       <div style={{ position: 'relative' }}>

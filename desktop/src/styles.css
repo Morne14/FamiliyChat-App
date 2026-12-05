@@ -327,3 +327,6 @@ audio { color-scheme: dark; max-width: 100%; }
 .status-viewers { position: absolute; left: 0; right: 0; bottom: 0; max-height: 50%; overflow-y: auto; background: var(--panel); padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
 
 .bot-tag { font-size: 10px; font-weight: 700; color: var(--text-dim); letter-spacing: .04em; }
+
+.lb-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 51; background: rgba(0,0,0,.5); color: #fff; border: 0; font-size: 36px; width: 48px; height: 64px; border-radius: 10px; cursor: pointer; }
+.lb-prev { left: 18px; } .lb-next { right: 18px; }

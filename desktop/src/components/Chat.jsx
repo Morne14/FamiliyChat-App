@@ -12,6 +12,7 @@ import Composer from './Composer';
 import GroupInfo from './GroupInfo';
 import NewChat from './NewChat';
 import { saveMedia } from '../utils/download';
+import { resolveMediaUrl } from '../utils/media';
 import Settings from './Settings';
 import { ScheduledListModal, formatWhen } from './Scheduled';
 import Status from './Status';
@@ -480,9 +481,21 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
     document.title = total > 0 ? `(${total}) FamilyChat` : 'FamilyChat';
   }, [conversations]);
 
+  // Lightbox: step through every photo/video in the open chat (arrow keys or the < > buttons)
+  const stepLightbox = async (dir) => {
+    const list = (messagesRef.current[activeId] || []).filter((m) => (m.type === 'IMAGE' || m.type === 'VIDEO') && m.mediaUrl && !String(m.id).startsWith('tmp'));
+    const i = list.findIndex((m) => m.mediaUrl === lightbox?.key);
+    const n = list[i + dir];
+    if (i < 0 || !n) return;
+    const url = await resolveMediaUrl(n.mediaUrl);
+    setLightbox({ url, type: n.type, name: n.mediaUrl.split('/').pop(), key: n.mediaUrl });
+  };
+
   // Escape closes whatever is on top
   useEffect(() => {
     const onKey = (e) => {
+      if (lightbox && e.key === 'ArrowLeft') { stepLightbox(-1); return; }
+      if (lightbox && e.key === 'ArrowRight') { stepLightbox(1); return; }
       if (e.key !== 'Escape') return;
       if (lightbox) setLightbox(null);
       else if (menu) setMenu(null);
@@ -493,7 +506,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lightbox, menu, showSettings, showStatus, showNew, showInfo]);
+  }, [lightbox, activeId, menu, showSettings, showStatus, showNew, showInfo]);
 
   const visible = conversations.filter((c) => (showArchived ? c.isArchived : !c.isArchived));
   const archivedCount = conversations.filter((c) => c.isArchived).length;
@@ -674,6 +687,8 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
             </button>
             <button className="icon-btn" title="Close" onClick={() => setLightbox(null)}>✕</button>
           </div>
+          <button className="lb-nav lb-prev" onClick={(e) => { e.stopPropagation(); stepLightbox(-1); }}>‹</button>
+          <button className="lb-nav lb-next" onClick={(e) => { e.stopPropagation(); stepLightbox(1); }}>›</button>
           {lightbox.type === 'VIDEO'
             ? <video src={lightbox.url} controls autoPlay onClick={(e) => e.stopPropagation()} />
             : <img src={lightbox.url} alt="" onClick={(e) => e.stopPropagation()} />}

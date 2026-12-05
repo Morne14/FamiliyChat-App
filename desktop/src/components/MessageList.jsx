@@ -47,7 +47,7 @@ function Media({ message, onOpen }) {
   if (message.type === 'VIDEO') {
     return (
       <div className="media-wrap">
-        <video className="media" src={url} onClick={() => onOpen({ url, type: 'VIDEO', name })} muted />
+        <video className="media" src={url} onClick={() => onOpen({ url, type: 'VIDEO', name, key: message.mediaUrl })} muted />
         {SaveBtn}
       </div>
     );
@@ -55,7 +55,7 @@ function Media({ message, onOpen }) {
   if (message.type === 'IMAGE') {
     return (
       <div className="media-wrap">
-        <img className="media" src={url} alt="" onClick={() => onOpen({ url, type: 'IMAGE', name })} />
+        <img className="media" src={url} alt="" onClick={() => onOpen({ url, type: 'IMAGE', name, key: message.mediaUrl })} />
         {SaveBtn}
       </div>
     );
