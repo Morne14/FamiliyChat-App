@@ -34,7 +34,21 @@ const senderColor = (id = '') => {
   return SENDER_COLORS[h % SENDER_COLORS.length];
 };
 
-export default function MessageBubble({ message, isOwn, onReply, currentUserId, showSender }) {
+function AlbumTile({ m, size, extra, onPress, onLongPress }) {
+  const uri = useSignedUrl(m.mediaUrl);
+  return (
+    <TouchableOpacity activeOpacity={0.85} onPress={onPress} onLongPress={onLongPress} style={{ width: size, height: size, margin: 1 }}>
+      <Image source={{ uri }} style={{ width: size, height: size, borderRadius: 4, backgroundColor: '#1D212C' }} resizeMode="cover" />
+      {extra > 0 && (
+        <View style={{ ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: 4, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={{ color: '#fff', fontSize: 24, fontWeight: '700' }}>+{extra}</Text>
+        </View>
+      )}
+    </TouchableOpacity>
+  );
+}
+
+export default function MessageBubble({ message, isOwn, onReply, currentUserId, showSender, album }) {
   const { colors } = useTheme();
   // Selectors: subscribing to the whole store re-rendered EVERY bubble on any store change
   const { broadcastToConversation } = useSocket();
@@ -47,11 +61,11 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   // All photos/videos in this chat, so the viewer can swipe through them
   const [viewerItems, setViewerItems] = useState(null);
   const [viewerStart, setViewerStart] = useState(0);
-  const openViewer = () => {
+  const openViewer = (startId) => {
     const all = (useChatStore.getState().messages[message.conversationId] || [])
       .filter((m) => (m.type === 'IMAGE' || m.type === 'VIDEO') && m.mediaUrl && m.status !== 'failed')
       .map((m) => ({ id: m.id, mediaUrl: m.mediaUrl, type: m.type }));
-    const i = all.findIndex((m) => m.id === message.id);
+    const i = all.findIndex((m) => m.id === (startId || message.id));
     setViewerItems(i >= 0 ? all : null);
     setViewerStart(Math.max(i, 0));
     setViewerVisible(true);
@@ -262,7 +276,24 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                   {linkUrl && <LinkPreviewCard url={linkUrl} />}
                 </>
               )}
-              {message.type === 'IMAGE' && (
+              {message.type === 'IMAGE' && album && album.length > 1 && (
+                <>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', width: 222 }}>
+                    {album.slice(0, 4).map((m, i) => (
+                      <AlbumTile
+                        key={m.id}
+                        m={m}
+                        size={album.length === 3 && i === 0 ? 220 : album.length === 3 ? 109 : 109}
+                        extra={i === 3 && album.length > 4 ? album.length - 4 : 0}
+                        onPress={() => openViewer(m.id)}
+                        onLongPress={() => { if (!message.status) setMenuVisible(true); }}
+                      />
+                    ))}
+                  </View>
+                  {!!message.content && <Text style={s.caption}>{message.content}</Text>}
+                </>
+              )}
+              {message.type === 'IMAGE' && !(album && album.length > 1) && (
                 <>
                   <TouchableOpacity
                     activeOpacity={0.85}

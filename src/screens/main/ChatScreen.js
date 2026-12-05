@@ -57,7 +57,25 @@ export default function ChatScreen({ navigation, route }) {
   const pinVersion = useChatStore((st) => st.pinVersion);
 
   const msgs = messages[conversationId] || [];
-  const inverted = React.useMemo(() => [...msgs].reverse(), [msgs]); // newest first
+  // Photos sent together (same sender, <2 min apart, no text between) collapse into one album bubble.
+  // Chronological pass, then reversed (newest first). The album is shown as its oldest photo (carries caption).
+  const inverted = React.useMemo(() => {
+    const out = [];
+    let cur = null;
+    msgs.forEach((m) => {
+      const ok = m.type === 'IMAGE' && m.status !== 'failed' && !m.replyToId;
+      if (ok && cur && cur.senderId === m.senderId && !m.content
+        && new Date(m.createdAt) - new Date(cur.album[cur.album.length - 1].createdAt) < 120000) {
+        cur.album.push(m);
+      } else if (ok) {
+        cur = { ...m, album: [m] };
+        out.push(cur);
+      } else { cur = null; out.push(m); }
+    });
+    return out.reverse();
+  }, [msgs]); // newest first
+  const invertedRef = useRef([]);
+  invertedRef.current = inverted;
   const newestId = msgs.length ? msgs[msgs.length - 1].id : null;
   const newestIsOwn = msgs.length ? msgs[msgs.length - 1].senderId === user.id : false;
   // After you send something, jump to it (even if you had scrolled up to read)
@@ -136,8 +154,11 @@ export default function ChatScreen({ navigation, route }) {
           if (data[i].senderId !== user.id) { seen++; if (seen === unread) { target = i; break; } }
         }
         if (target >= 0 && target < data.length - 1) {
-          const invIdx = data.length - 1 - target;
-          setTimeout(() => flatListRef.current?.scrollToIndex({ index: invIdx, viewPosition: 1, animated: false }), 350);
+          const tid = data[target].id;
+          setTimeout(() => {
+            const invIdx = invertedRef.current.findIndex((x) => x.id === tid || (x.album && x.album.some((a) => a.id === tid)));
+            if (invIdx > 0) flatListRef.current?.scrollToIndex({ index: invIdx, viewPosition: 1, animated: false });
+          }, 350);
         }
       }
     });
@@ -363,6 +384,7 @@ export default function ChatScreen({ navigation, route }) {
                   <>
                     <MessageBubble
                       message={item}
+                      album={item.album}
                       isOwn={isOwn}
                       currentUserId={user.id}
                       showSender={showSender}

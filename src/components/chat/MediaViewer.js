@@ -59,6 +59,8 @@ function ZoomableImage({ uri, onClose }) {
   // Pan to move around while zoomed in — inert (no-op) at 1x so it doesn't
   // fight the tap-to-close behaviour on the backdrop.
   const pan = Gesture.Pan()
+    .manualActivation(true)
+    .onTouchesMove((_e, state) => { if (scale.value > 1) state.activate(); else state.fail(); })
     .onUpdate((e) => {
       if (scale.value <= 1) return;
       translateX.value = savedX.value + e.translationX;

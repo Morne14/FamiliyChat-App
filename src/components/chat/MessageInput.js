@@ -88,12 +88,13 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
     try {
       // No requestMediaLibraryPermissionsAsync gate: the system photo picker needs no permission, and the
       // gate meant one "Don't allow" blocked photo sending for good (the Alert it showed offered no way out).
-      // No `quality`: setting it makes the picker re-encode, which flattens animated GIFs. compressImage()
+      // quality MUST stay 1 (the default 0.2 and anything lower re-encode, which flattens animated GIFs). compressImage()
       // shrinks normal photos at upload time and leaves GIFs alone.
       const result = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.All,
         allowsMultipleSelection: true,
         selectionLimit: 10,
+        quality: 1, // 1 = copy the original bytes (anything lower re-encodes and flattens GIFs; uploads are shrunk by compressImage)
       });
       if (!result.canceled) {
         const caption = text.trim();
