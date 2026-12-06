@@ -12,9 +12,11 @@ export const toCents = (text) => {
   return Number.isFinite(n) ? Math.round(n * 100) : 0;
 };
 export const money = (cents, currency = 'CAD') => {
-  const v = (cents || 0) / 100;
-  try { return new Intl.NumberFormat('en-CA', { style: 'currency', currency, maximumFractionDigits: v % 1 === 0 ? 0 : 2 }).format(v); }
-  catch { return `$${v.toFixed(2)}`; }
+  // Manual formatting: Intl is unreliable on some Android JS engines (no thousands separators / falls back).
+  const c = Math.round(cents || 0); const neg = c < 0; const a = Math.abs(c);
+  const whole = String(Math.floor(a / 100)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  const frac = a % 100;
+  return `${neg ? '-' : ''}$${whole}${frac ? `.${String(frac).padStart(2, '0')}` : ''}`;
 };
 
 export const finListBudgets = () => rpc('fc_fin_list_budgets');
@@ -33,3 +35,19 @@ export const finSaveTxn = (budget, t) => rpc('fc_fin_save_txn', {
   p_note: t.note || null, p_on: t.occurredOn,
 });
 export const finDeleteTxn = (budget, id) => rpc('fc_fin_delete_txn', { p_budget: budget, p_id: id });
+
+// Dashboard extras: recurring bills, goals, trend, bulk import
+export const finExtras = (budget) => rpc('fc_fin_extras', { p_budget: budget });
+export const finTrend = (budget, year, month, months = 6) => rpc('fc_fin_trend', { p_budget: budget, p_year: year, p_month: month, p_months: months });
+export const finSaveRecurring = (budget, r) => rpc('fc_fin_save_recurring', {
+  p_budget: budget, p_id: r.id || null, p_name: r.name, p_kind: r.kind || 'EXPENSE', p_amount_cents: r.amountCents, p_day: r.dayOfMonth,
+  p_category: r.categoryId || null, p_active: r.active !== false,
+});
+export const finDeleteRecurring = (budget, id) => rpc('fc_fin_delete_recurring', { p_budget: budget, p_id: id });
+export const finPayRecurring = (budget, id, month) => rpc('fc_fin_pay_recurring', { p_budget: budget, p_id: id, p_month: month });
+export const finSaveGoal = (budget, g) => rpc('fc_fin_save_goal', {
+  p_budget: budget, p_id: g.id || null, p_name: g.name, p_emoji: g.emoji || null, p_target_cents: g.targetCents, p_target_date: g.targetDate || null,
+});
+export const finGoalContribute = (budget, id, deltaCents) => rpc('fc_fin_goal_contribute', { p_budget: budget, p_id: id, p_delta_cents: deltaCents });
+export const finDeleteGoal = (budget, id) => rpc('fc_fin_delete_goal', { p_budget: budget, p_id: id });
+export const finImport = (budget, rows) => rpc('fc_fin_import', { p_budget: budget, p_rows: rows });

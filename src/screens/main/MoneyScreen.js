@@ -13,6 +13,9 @@ import {
   finDeleteBudget, money, toCents,
 } from '../../api/finance.api';
 import { searchUsers } from '../../api/user.api';
+import { finExtras, finTrend } from '../../api/finance.api';
+import { InsightCards, TrendChart, Breakdown, BillsSection, GoalsSection, computeInsights } from '../../components/money/DashboardExtras';
+import ImportSheet from '../../components/money/ImportSheet';
 import { logError } from '../../utils/logger';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -27,6 +30,9 @@ export default function MoneyScreen() {
   const [budgetId, setBudgetId] = useState(null);
   const [ym, setYm] = useState({ y: now.getFullYear(), m: now.getMonth() + 1 });
   const [data, setData] = useState(null);
+  const [extras, setExtras] = useState(null);
+  const [trend, setTrend] = useState(null);
+  const [showImport, setShowImport] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState(null);
   const [adding, setAdding] = useState(null);      // null | { txn?, categoryId? }
@@ -43,7 +49,10 @@ export default function MoneyScreen() {
   }, []);
   const loadMonth = useCallback(async (b = budget, p = ym) => {
     if (!b) return;
-    try { setData(await finMonth(b.id, p.y, p.m)); setError(null); }
+    try {
+      const [d, ex, tr] = await Promise.all([finMonth(b.id, p.y, p.m), finExtras(b.id), finTrend(b.id, p.y, 12, 12)]);
+      setData(d); setExtras(ex); setTrend(tr); setError(null);
+    }
     catch (e) { logError('MoneyScreen.loadMonth', e); setError(e.message || 'Could not load'); }
   }, [budget, ym]);
 
@@ -97,6 +106,7 @@ export default function MoneyScreen() {
   const catById = Object.fromEntries(data.categories.map((c) => [c.id, c]));
   const daysInMonth = new Date(ym.y, ym.m, 0).getDate();
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth() + 1;
+  const ins = computeInsights({ data, extras, ym, now });
   const pace = isThisMonth && budgeted > 0 ? Math.round((data.expenseCents / Math.max(now.getDate(), 1)) * daysInMonth) : null;
 
   return (
@@ -136,6 +146,8 @@ export default function MoneyScreen() {
           )}
         </View>
 
+        <InsightCards ins={ins} cur={cur} />
+
         <Text style={s.section}>Spending</Text>
         {expenseCats.map((c, i) => {
           const pct = c.limitCents ? Math.min(c.spentCents / c.limitCents, 1) : 0;
@@ -163,6 +175,11 @@ export default function MoneyScreen() {
             <View style={{ flex: 1 }}><View style={s.catTop}><Text style={s.catName}>{c.name}</Text><Text style={[s.catAmt, { color: GREEN }]}>{money(c.spentCents, cur)}</Text></View></View>
           </PressScale>
         ))}
+
+        <Breakdown data={data} cur={cur} />
+        <TrendChart trend={trend} cur={cur} year={ym.y} selectedMonth={ym.m} onSelect={(mo) => { setData(null); setYm({ y: ym.y, m: mo }); }} />
+        <BillsSection budget={budget} data={data} extras={extras} ym={ym} now={now} cur={cur} onChanged={() => loadMonth()} />
+        <GoalsSection budget={budget} extras={extras} cur={cur} onChanged={() => loadMonth()} />
 
         <Text style={s.section}>Recent</Text>
         {data.transactions.length === 0 && <Text style={s.muted}>Nothing yet this month. Tap + to add your first.</Text>}
@@ -193,8 +210,9 @@ export default function MoneyScreen() {
       {showSettings && (
         <SettingsSheet s={s} colors={colors} budget={budget} onClose={() => setShowSettings(false)} onChanged={refresh}
           onDeleted={() => { setShowSettings(false); setBudgetId(null); setData(null); loadBudgets(); }}
-          onNew={create} newName={newName} setNewName={setNewName} />
+          onNew={create} newName={newName} setNewName={setNewName} onImport={() => { setShowSettings(false); setShowImport(true); }} />
       )}
+      {showImport && <ImportSheet budget={budget} categories={data.categories} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); setData(null); reloadAll(); }} />}
     </SafeAreaView>
   );
 }
@@ -286,7 +304,7 @@ function LimitEditor({ s, colors, cat, budget, onSaved }) {
   );
 }
 
-function SettingsSheet({ s, colors, budget, onClose, onChanged, onDeleted, onNew, newName, setNewName }) {
+function SettingsSheet({ s, colors, budget, onClose, onChanged, onDeleted, onNew, newName, setNewName, onImport }) {
   const [q, setQ] = useState('');
   const [found, setFound] = useState([]);
   const isOwner = budget.role === 'OWNER';
@@ -317,6 +335,7 @@ function SettingsSheet({ s, colors, budget, onClose, onChanged, onDeleted, onNew
           </View>
         ))}
         {isOwner && (<>
+          <TouchableOpacity style={[s.primaryBtn, { marginTop: 14 }]} onPress={onImport}><Text style={s.primaryBtnText}>Import from spreadsheet (CSV)</Text></TouchableOpacity>
           <TextInput style={s.input} value={q} onChangeText={search} placeholder="Add someone by name…" placeholderTextColor={colors.textTertiary} autoCapitalize="none" />
           {found.map((u) => <TouchableOpacity key={u.id} style={s.memberRow} onPress={() => add(u)}><Text style={s.catName}>{u.name}</Text><Text style={{ color: colors.primary }}>Add</Text></TouchableOpacity>)}
           <View style={s.limitRow}>
