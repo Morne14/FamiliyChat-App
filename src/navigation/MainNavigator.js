@@ -35,6 +35,7 @@ import AdminScreen from '../screens/admin/AdminScreen';
 import BotsScreen from '../screens/admin/BotsScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import PlannerScreen from '../screens/main/PlannerScreen';
+import MoneyScreen from '../screens/main/MoneyScreen';
 import EventEditScreen from '../screens/planner/EventEditScreen';
 import { syncTimeZone } from '../api/chat.api';
 import TaskAddScreen from '../screens/planner/TaskAddScreen';
@@ -71,6 +72,7 @@ function TabNavigator() {
             Chats: focused ? 'chatbubbles' : 'chatbubbles-outline',
             Status: focused ? 'ellipse' : 'ellipse-outline',
             Planner: focused ? 'calendar' : 'calendar-outline',
+            Money: focused ? 'wallet' : 'wallet-outline',
             Calls: focused ? 'call' : 'call-outline',
             Settings: focused ? 'settings' : 'settings-outline',
           };
@@ -80,6 +82,7 @@ function TabNavigator() {
     >
       <Tab.Screen name="Chats" component={ChatsScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
       <Tab.Screen name="Planner" component={PlannerScreen} />
+      <Tab.Screen name="Money" component={MoneyScreen} />
       <Tab.Screen name="Status" component={StatusScreen} />
       {FEATURES.calls && <Tab.Screen name="Calls" component={CallsScreen} />}
       <Tab.Screen name="Settings" component={SettingsScreen} />
