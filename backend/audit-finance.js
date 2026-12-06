@@ -1,0 +1,27 @@
+const { Client } = require('pg');
+(async () => {
+  const c = new Client({ connectionString: process.env.FC_DB_URL, ssl: { rejectUnauthorized: false } }); await c.connect();
+  const users = (await c.query('select id,name from familychat."User" where "isActive" and not "isBot" order by "createdAt" limit 3')).rows;
+  const [A, B, C] = users; console.log('users', users.map(u => u.name));
+  const as = async (u, sql, params = []) => { await c.query('select set_config($1,$2,true)', ['request.jwt.claim.sub', u.id]); await c.query('select set_config($1,$2,true)', ['request.jwt.claims', JSON.stringify({ sub: u.id, role: 'authenticated' })]); return (await c.query(sql, params)).rows; };
+  const expectFail = async (label, fn) => { await c.query('savepoint s'); try { await fn(); console.log('FAIL (allowed):', label); } catch (e) { console.log('ok blocked:', label, '->', e.message); } await c.query('rollback to savepoint s'); };
+  await c.query('begin'); await c.query('set local role authenticated');
+  const b = (await as(A, 'select public.fc_fin_create_budget($1) r', ['Test Home']))[0].r;
+  await as(A, 'select public.fc_fin_add_member($1,$2)', [b.id, B.id]);
+  const cats = (await as(A, 'select public.fc_fin_month($1,2026,12) r', [b.id]))[0].r.categories;
+  const groc = cats.find(x => x.name === 'Groceries');
+  await as(B, 'select public.fc_fin_save_txn($1,null,$2,$3,$4,$5,$6)', [b.id, groc.id, 'EXPENSE', 4599, 'milk', '2026-12-05']);
+  const m = (await as(A, 'select public.fc_fin_month($1,2026,12) r', [b.id]))[0].r;
+  console.log('month: expense', m.expenseCents, 'groceries spent', m.categories.find(x => x.name === 'Groceries').spentCents, 'txns', m.transactions.length, 'by', m.transactions[0].userName);
+  console.log('C sees budgets:', JSON.stringify((await as(C, 'select public.fc_fin_list_budgets() r'))[0].r));
+  await expectFail('non-member reads month', () => as(C, 'select public.fc_fin_month($1,2026,12)', [b.id]));
+  await expectFail('non-member adds txn', () => as(C, 'select public.fc_fin_save_txn($1,null,null,$2,100,null,null)', [b.id, 'EXPENSE']));
+  await expectFail('member (not owner) adds member', () => as(B, 'select public.fc_fin_add_member($1,$2)', [b.id, C.id]));
+  await expectFail('member renames budget', () => as(B, 'select public.fc_fin_rename_budget($1,$2)', [b.id, 'x']));
+  await expectFail('negative amount', () => as(A, 'select public.fc_fin_save_txn($1,null,null,$2,-5,null,null)', [b.id, 'EXPENSE']));
+  await expectFail('direct table read', () => as(A, 'select * from familychat."FinTxn"'));
+  await expectFail('category from another budget', () => as(A, 'select public.fc_fin_save_txn($1,null,$2,$3,100,null,null)', [b.id, '00000000-0000-0000-0000-000000000000', 'EXPENSE']));
+  await expectFail('last owner leaves', () => as(A, 'select public.fc_fin_remove_member($1,$2)', [b.id, A.id]));
+  await c.query('set local role anon'); await expectFail('anon calls list', () => c.query('select public.fc_fin_list_budgets()'));
+  await c.query('rollback'); await c.end();
+})().catch(e => { console.error('ERR', e.message); process.exit(1); });
