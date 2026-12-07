@@ -13,7 +13,7 @@ const PALETTE = ['#FFB86B', '#7BE0A8', '#8AB4FF', '#F28FAD', '#C9A7FF', '#F5D76E
 
 // ---- the numbers behind "safe to spend" and the forecast ----------------------------------------------------------------
 // base = what you plan to spend (sum of category limits, else this month's income). Upcoming bills are money already spoken for.
-export function computeInsights({ data, extras, ym, now }) {
+export function computeInsights({ data, extras, ym, now, trend }) {
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth() + 1;
   const monthKey = `${ym.y}-${String(ym.m).padStart(2, '0')}`;
   const daysInMonth = new Date(ym.y, ym.m, 0).getDate();
@@ -27,7 +27,12 @@ export function computeInsights({ data, extras, ym, now }) {
   const base = budgeted > 0 ? budgeted : data.incomeCents;
   const spent = data.expenseCents;
   const variableSoFar = Math.max(spent - paidBillsCents, 0);
-  const forecast = isThisMonth ? Math.round(spent + unpaidCents + (variableSoFar / Math.max(day, 1)) * Math.max(daysLeft - 1, 0)) : spent;
+  // Forecast: with history, expect a typical month (avg of up to 3 earlier months that had spending), never less than what's already
+  // spent + bills due. Imported/lumped data (everything on the 1st) makes day-of-month run-rate meaningless, so it is only the fallback.
+  const earlier = ((trend && trend.months) || []).filter((m) => m.month < monthKey && m.expenseCents > 0).slice(-3);
+  const typical = earlier.length ? Math.round(earlier.reduce((a, m) => a + m.expenseCents, 0) / earlier.length) : null;
+  const runRate = Math.round(spent + unpaidCents + (variableSoFar / Math.max(day, 1)) * Math.max(daysLeft - 1, 0));
+  const forecast = isThisMonth ? (typical !== null ? Math.max(spent + unpaidCents, typical) : runRate) : spent;
   const safePerDay = isThisMonth && base > 0 && daysLeft > 0 ? Math.round((base - spent - unpaidCents) / daysLeft) : null;
   return { isThisMonth, monthKey, daysLeft, unpaid, unpaidCents, base, budgeted, forecast, safePerDay };
 }

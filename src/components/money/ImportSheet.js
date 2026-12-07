@@ -5,7 +5,7 @@ import * as FileSystem from 'expo-file-system';
 import { useTheme } from '../../contexts/ThemeContext';
 import { serif } from '../../theme/fonts';
 import { parseBudgetGrid, summarize, mapCategoryName } from '../../utils/budgetSheetImport';
-import { finSaveCategory, finImport, money } from '../../api/finance.api';
+import { finSaveCategory, finImport, finSaveGoal, finExtras, money } from '../../api/finance.api';
 import { logError } from '../../utils/logger';
 
 const EMOJI = [
@@ -58,7 +58,15 @@ export default function ImportSheet({ budget, categories, onClose, onDone }) {
         const out = await finImport(budget.id, rows.slice(i, i + 500));
         imported += out.imported; skipped += out.skipped;
       }
-      setBusy(''); setResult({ imported, skipped, categories: need.length });
+      // 3) debts -> payoff goals (skips ones already there by name, and amounts in another currency)
+      let goals = 0;
+      const mine = (parsed.debts || []).filter((d) => !d.foreign);
+      if (mine.length) {
+        setBusy('Adding debt payoff goals…');
+        const ex = await finExtras(budget.id); const names = new Set((ex.goals || []).map((g) => g.name.trim().toLowerCase()));
+        for (const d of mine) { const nm = `Pay off ${d.name}`; if (names.has(nm.toLowerCase())) continue; await finSaveGoal(budget.id, { name: nm, emoji: '💳', targetCents: d.cents }); goals++; }
+      }
+      setBusy(''); setResult({ imported, skipped, categories: need.length, goals });
     } catch (e) { setBusy(''); logError('ImportSheet.run', e); Alert.alert('Import stopped', `${e.message}\n\nNothing is lost: run it again and it will carry on without duplicating anything.`); }
   };
 
@@ -68,7 +76,7 @@ export default function ImportSheet({ budget, categories, onClose, onDone }) {
         <Text style={s.title}>Import from a spreadsheet</Text>
         {result ? (<>
           <Text style={s.big}>✅ Done</Text>
-          <Text style={s.p}>{result.imported} transactions added{result.categories ? `, ${result.categories} new categories` : ''}{result.skipped ? `, ${result.skipped} skipped (already there)` : ''}.</Text>
+          <Text style={s.p}>{result.imported} transactions added{result.categories ? `, ${result.categories} new categories` : ''}{result.skipped ? `, ${result.skipped} skipped (already there)` : ''}{result.goals ? `, ${result.goals} debt payoff goals` : ''}.</Text>
           <TouchableOpacity style={s.primary} onPress={onDone}><Text style={s.primaryTxt}>View my budget</Text></TouchableOpacity>
         </>) : busy ? (
           <View style={{ alignItems: 'center', padding: 30 }}><ActivityIndicator color={colors.primary} size="large" /><Text style={[s.p, { marginTop: 16 }]}>{busy}</Text></View>
@@ -89,7 +97,8 @@ export default function ImportSheet({ budget, categories, onClose, onDone }) {
           </View>
           <ScrollView style={{ maxHeight: 130 }}>
             <Text style={s.p}>Income {money(sum.incomeCents, cur)} · Spending {money(sum.expenseCents, cur)} in total.</Text>
-            <Text style={s.hint}>Each amount becomes a transaction on the 1st of its month, named after its line. Lines that aren’t categories yet are created for you. Debt lists and totals rows are ignored.</Text>
+            <Text style={s.hint}>Each amount becomes a transaction on the 1st of its month, named after its line. Lines that aren’t categories yet are created for you. Totals rows are ignored.</Text>
+            {parsed.debts?.length ? <Text style={s.hint}>Debts found: {parsed.debts.map((d) => `${d.name} (${d.raw})`).join(', ')}. {parsed.debts.some((d) => !d.foreign) ? 'These become payoff goals' : ''}{parsed.debts.some((d) => d.foreign) ? ' — amounts in another currency (e.g. R) are skipped; add those by hand.' : '.'}</Text> : null}
           </ScrollView>
           <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 8 }}>
             <Text style={s.p}>Year</Text>

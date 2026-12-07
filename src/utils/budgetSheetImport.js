@@ -80,7 +80,21 @@ export function parseBudgetGrid(text, opts = {}) {
     rows.push({ date: `${year}-${String(+m + 1).padStart(2, '0')}-01`, amountCents: cents, kind, note: ln.label, category: ln.label });
   }));
   push(income, 'INCOME'); push(expense, 'EXPENSE');
-  return { year, months: cols.map((c) => c.month), income, expense, rows, warnings };
+  // Debt block: "Debt" heading, then label + one amount per row, until the next heading / blank run.
+  const debts = []; const di = grid.findIndex((r, i) => i > h && /^debts?\s*$/i.test(String(r[0] ?? '').trim()));
+  if (di >= 0) {
+    for (let r = di + 1; r < grid.length; r++) {
+      const label = String(grid[r][0] ?? '').trim();
+      const raw = grid[r].slice(1).find((c) => String(c ?? '').trim() !== '');
+      if (!label) { if (!raw) break; continue; }
+      if (raw === undefined) break;                       // next heading (Emergency Funds, ...)
+      const cents = cellToCents(raw);
+      if (!cents || cents <= 0) break;
+      const foreign = /^\s*[A-Za-z]{1,3}\s*\d/.test(String(raw));  // e.g. R63000: not this budget's currency
+      debts.push({ name: label, cents, foreign, raw: String(raw).trim() });
+    }
+  }
+  return { year, months: cols.map((c) => c.month), income, expense, rows, debts, warnings };
 }
 
 // Sheet line items that should land in one of the app's starter categories instead of making a duplicate.

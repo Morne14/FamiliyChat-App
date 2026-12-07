@@ -21,6 +21,7 @@ import { logError } from '../../utils/logger';
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const GREEN = '#7BE0A8';
+const TABS = [['overview', 'Overview'], ['spending', 'Spending'], ['plan', 'Bills & goals'], ['activity', 'Activity']];
 
 export default function MoneyScreen() {
   const { colors } = useTheme();
@@ -39,6 +40,8 @@ export default function MoneyScreen() {
   const [catView, setCatView] = useState(null);
   const [showSettings, setShowSettings] = useState(false);
   const [newName, setNewName] = useState('');
+  const [tab, setTab] = useState('overview');
+  const [showEmpty, setShowEmpty] = useState(false);
 
   const budget = useMemo(() => (budgets || []).find((b) => b.id === budgetId) || (budgets || [])[0] || null, [budgets, budgetId]);
   const cur = budget?.currency || 'CAD';
@@ -100,19 +103,24 @@ export default function MoneyScreen() {
 
   const expenseCats = data.categories.filter((c) => c.kind === 'EXPENSE' && !c.archived);
   const incomeCats = data.categories.filter((c) => c.kind === 'INCOME' && !c.archived);
+  const sorted = [...expenseCats].sort((a, b) => (b.spentCents - a.spentCents) || a.name.localeCompare(b.name));
+  const emptyCats = sorted.filter((c) => !c.spentCents && !c.limitCents);
+  const shownCats = showEmpty ? sorted : sorted.filter((c) => c.spentCents || c.limitCents);
   const budgeted = expenseCats.reduce((a, c) => a + (c.limitCents || 0), 0);
   const noIncome = data.incomeCents === 0;
   const left = noIncome ? data.expenseCents : data.incomeCents - data.expenseCents;
   const catById = Object.fromEntries(data.categories.map((c) => [c.id, c]));
   const daysInMonth = new Date(ym.y, ym.m, 0).getDate();
   const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth() + 1;
-  const ins = computeInsights({ data, extras, ym, now });
+  const ins = computeInsights({ data, extras, ym, now, trend });
   const pace = isThisMonth && budgeted > 0 ? Math.round((data.expenseCents / Math.max(now.getDate(), 1)) * daysInMonth) : null;
 
   return (
     <SafeAreaView style={s.root} edges={['top']}>
       <View style={s.header}>
-        <Text style={s.headerTitle}>Money</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={s.headerTitle}>Money</Text>
+        </View>
         <TouchableOpacity style={s.iconBtn} onPress={() => setShowSettings(true)} accessibilityLabel="Budget settings"><Ionicons name="people-outline" size={22} color={colors.text} /></TouchableOpacity>
       </View>
 
@@ -126,64 +134,99 @@ export default function MoneyScreen() {
         </ScrollView>
       )}
 
-      <ScrollView contentContainerStyle={{ paddingBottom: 120 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
-        <View style={s.monthRow}>
-          <TouchableOpacity onPress={() => shiftMonth(-1)} style={s.iconBtn}><Ionicons name="chevron-back" size={22} color={colors.text} /></TouchableOpacity>
-          <Text style={s.monthText}>{MONTHS[ym.m - 1]} {ym.y}</Text>
-          <TouchableOpacity onPress={() => shiftMonth(1)} style={s.iconBtn}><Ionicons name="chevron-forward" size={22} color={colors.text} /></TouchableOpacity>
-        </View>
-
-        <View style={s.hero}>
-          <Text style={s.heroLabel}>{noIncome ? 'Spent this month' : left >= 0 ? 'Left this month' : 'Over this month'}</Text>
-          <Text style={[s.heroNum, !noIncome && left < 0 && { color: colors.error }]}>{money(Math.abs(left), cur)}</Text>
-          <View style={s.heroRow}>
-            <View style={s.heroCell}><Text style={s.heroSmall}>Income</Text><Text style={[s.heroVal, { color: GREEN }]}>{money(data.incomeCents, cur)}</Text></View>
-            <View style={s.heroCell}><Text style={s.heroSmall}>Spent</Text><Text style={s.heroVal}>{money(data.expenseCents, cur)}</Text></View>
-            {budgeted > 0 && <View style={s.heroCell}><Text style={s.heroSmall}>Budgeted</Text><Text style={s.heroVal}>{money(budgeted, cur)}</Text></View>}
+      <ScrollView contentContainerStyle={{ paddingBottom: 120 }} stickyHeaderIndices={[1]} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.primary} />}>
+        {/* 0: month + hero (scrolls away) */}
+        <View>
+          <View style={s.monthPill}>
+            <TouchableOpacity onPress={() => shiftMonth(-1)} style={s.pillBtn} accessibilityLabel="Previous month"><Ionicons name="chevron-back" size={20} color={colors.text} /></TouchableOpacity>
+            <Text style={s.monthText}>{MONTHS[ym.m - 1]} {ym.y}</Text>
+            <TouchableOpacity onPress={() => shiftMonth(1)} style={s.pillBtn} accessibilityLabel="Next month"><Ionicons name="chevron-forward" size={20} color={colors.text} /></TouchableOpacity>
           </View>
-          {pace !== null && pace > budgeted && (
-            <Text style={s.warn}>⚠ At this pace you’ll spend about {money(pace, cur)}, {money(pace - budgeted, cur)} over budget.</Text>
-          )}
+
+          <View style={s.hero}>
+            <Text style={s.heroLabel}>{noIncome ? 'Spent this month' : left >= 0 ? 'Left this month' : 'Over this month'}</Text>
+            <Text style={[s.heroNum, !noIncome && left < 0 && { color: colors.error }]}>{money(Math.abs(left), cur)}</Text>
+            {!noIncome && (
+              <View style={s.flowTrack}><View style={[s.flowFill, { width: `${Math.min(100, (data.expenseCents / data.incomeCents) * 100)}%`, backgroundColor: left < 0 ? colors.error : colors.primary }]} /></View>
+            )}
+            <View style={s.heroRow}>
+              <View style={s.heroCell}><Text style={s.heroSmall}>In</Text><Text style={[s.heroVal, { color: GREEN }]}>{money(data.incomeCents, cur)}</Text></View>
+              <View style={s.heroCell}><Text style={s.heroSmall}>Out</Text><Text style={s.heroVal}>{money(data.expenseCents, cur)}</Text></View>
+              {budgeted > 0 && <View style={s.heroCell}><Text style={s.heroSmall}>Budgeted</Text><Text style={s.heroVal}>{money(budgeted, cur)}</Text></View>}
+            </View>
+            {pace !== null && pace > budgeted && (
+              <Text style={s.warn}>⚠ At this pace you’ll spend about {money(pace, cur)}, {money(pace - budgeted, cur)} over budget.</Text>
+            )}
+          </View>
         </View>
 
-        <InsightCards ins={ins} cur={cur} />
+        {/* 1: sticky tab bar */}
+        <View style={{ backgroundColor: colors.background }}><View style={s.tabBar}>
+          {TABS.map(([k, label]) => (
+            <TouchableOpacity key={k} onPress={() => setTab(k)} style={[s.tabBtn, tab === k && s.tabOn]} accessibilityLabel={`${label} tab`}>
+              <Text style={[s.tabText, tab === k && { color: colors.background }]}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View></View>
 
-        <Text style={s.section}>Spending</Text>
-        {expenseCats.map((c, i) => {
-          const pct = c.limitCents ? Math.min(c.spentCents / c.limitCents, 1) : 0;
-          const over = c.limitCents && c.spentCents > c.limitCents;
-          return (
-            <PressScale key={c.id} style={s.catRow} delay={Math.min(i, 8) * 25} onPress={() => setCatView(c)} accessibilityLabel={`Category ${c.name}`}>
-              <Text style={s.emoji}>{c.emoji || '•'}</Text>
-              <View style={{ flex: 1 }}>
-                <View style={s.catTop}>
-                  <Text style={s.catName}>{c.name}</Text>
-                  <Text style={s.catAmt}>{money(c.spentCents, cur)}{c.limitCents ? <Text style={s.catOf}> / {money(c.limitCents, cur)}</Text> : null}</Text>
-                </View>
-                {c.limitCents ? (
-                  <View style={s.barTrack}><View style={[s.barFill, { width: `${Math.max(pct * 100, c.spentCents ? 3 : 0)}%`, backgroundColor: over ? colors.error : pct > 0.85 ? colors.warning : colors.primary }]} /></View>
-                ) : null}
-              </View>
-            </PressScale>
-          );
-        })}
+        {tab === 'overview' && (<>
+          <InsightCards ins={ins} cur={cur} />
+          <Breakdown data={data} cur={cur} />
+          <TrendChart trend={trend} cur={cur} year={ym.y} selectedMonth={ym.m} onSelect={(mo) => { setData(null); setYm({ y: ym.y, m: mo }); }} />
+        </>)}
 
-        {incomeCats.some((c) => c.spentCents > 0) && <Text style={s.section}>Income</Text>}
-        {incomeCats.filter((c) => c.spentCents > 0).map((c) => (
-          <PressScale key={c.id} style={s.catRow} onPress={() => setCatView(c)}>
-            <Text style={s.emoji}>{c.emoji || '•'}</Text>
-            <View style={{ flex: 1 }}><View style={s.catTop}><Text style={s.catName}>{c.name}</Text><Text style={[s.catAmt, { color: GREEN }]}>{money(c.spentCents, cur)}</Text></View></View>
-          </PressScale>
-        ))}
+        {tab === 'spending' && (<>
+          <View style={s.card}>
+            {shownCats.map((c, i) => {
+              const pct = c.limitCents ? Math.min(c.spentCents / c.limitCents, 1) : 0;
+              const over = c.limitCents && c.spentCents > c.limitCents;
+              return (
+                <PressScale key={c.id} style={[s.crow, i > 0 && s.crowLine]} onPress={() => setCatView(c)} accessibilityLabel={`Category ${c.name}`}>
+                  <Text style={s.cemoji}>{c.emoji || '•'}</Text>
+                  <View style={{ flex: 1 }}>
+                    <View style={s.catTop}>
+                      <Text style={[s.catName, !c.spentCents && { color: colors.textTertiary }]} numberOfLines={1}>{c.name}</Text>
+                      <Text style={[s.catAmt, !c.spentCents && { color: colors.textTertiary, fontWeight: '400' }]}>{money(c.spentCents, cur)}{c.limitCents ? <Text style={s.catOf}> / {money(c.limitCents, cur)}</Text> : null}</Text>
+                    </View>
+                    {c.limitCents ? (
+                      <View style={s.barTrack}><View style={[s.barFill, { width: `${Math.max(pct * 100, c.spentCents ? 3 : 0)}%`, backgroundColor: over ? colors.error : pct > 0.85 ? colors.warning : colors.primary }]} /></View>
+                    ) : (
+                      <View style={s.barTrack}><View style={[s.barFill, { width: `${data.expenseCents ? Math.max((c.spentCents / data.expenseCents) * 100, c.spentCents ? 2 : 0) : 0}%`, backgroundColor: colors.primary, opacity: 0.55 }]} /></View>
+                    )}
+                  </View>
+                </PressScale>
+              );
+            })}
+            {emptyCats.length > 0 && (
+              <TouchableOpacity style={[s.crow, s.crowLine, { justifyContent: 'center' }]} onPress={() => setShowEmpty(!showEmpty)}>
+                <Text style={s.link}>{showEmpty ? 'Hide' : 'Show'} {emptyCats.length} unused categories</Text>
+              </TouchableOpacity>
+            )}
+          </View>
+          {incomeCats.some((c) => c.spentCents > 0) && (<>
+            <Text style={s.section}>Income</Text>
+            <View style={s.card}>
+              {incomeCats.filter((c) => c.spentCents > 0).map((c, i) => (
+                <PressScale key={c.id} style={[s.crow, i > 0 && s.crowLine]} onPress={() => setCatView(c)}>
+                  <Text style={s.cemoji}>{c.emoji || '•'}</Text>
+                  <View style={{ flex: 1 }}><View style={s.catTop}><Text style={s.catName}>{c.name}</Text><Text style={[s.catAmt, { color: GREEN }]}>{money(c.spentCents, cur)}</Text></View></View>
+                </PressScale>
+              ))}
+            </View>
+          </>)}
+        </>)}
 
-        <Breakdown data={data} cur={cur} />
-        <TrendChart trend={trend} cur={cur} year={ym.y} selectedMonth={ym.m} onSelect={(mo) => { setData(null); setYm({ y: ym.y, m: mo }); }} />
-        <BillsSection budget={budget} data={data} extras={extras} ym={ym} now={now} cur={cur} onChanged={() => loadMonth()} />
-        <GoalsSection budget={budget} extras={extras} cur={cur} onChanged={() => loadMonth()} />
+        {tab === 'plan' && (<>
+          <BillsSection budget={budget} data={data} extras={extras} ym={ym} now={now} cur={cur} onChanged={() => loadMonth()} />
+          <GoalsSection budget={budget} extras={extras} cur={cur} onChanged={() => loadMonth()} />
+        </>)}
 
-        <Text style={s.section}>Recent</Text>
-        {data.transactions.length === 0 && <Text style={s.muted}>Nothing yet this month. Tap + to add your first.</Text>}
-        {data.transactions.slice(0, 30).map((t) => <TxnRow key={t.id} t={t} cat={catById[t.categoryId]} cur={cur} s={s} onPress={() => setAdding({ txn: t })} />)}
+        {tab === 'activity' && (<>
+          {data.transactions.length === 0 && <Text style={s.muted}>Nothing yet this month. Tap + to add your first.</Text>}
+          <View style={data.transactions.length ? s.card : null}>
+            {data.transactions.slice(0, 100).map((t, i) => <View key={t.id} style={i > 0 && s.crowLine}><TxnRow t={t} cat={catById[t.categoryId]} cur={cur} s={s} onPress={() => setAdding({ txn: t })} /></View>)}
+          </View>
+        </>)}
       </ScrollView>
 
       <TouchableOpacity style={s.fab} onPress={() => setAdding({})} accessibilityLabel="Add transaction"><Ionicons name="add" size={32} color={colors.background} /></TouchableOpacity>
@@ -355,11 +398,24 @@ const styles = (c) => StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, height: 84, paddingTop: 10 },
   headerTitle: { color: c.text, fontSize: 38, fontFamily: serif, letterSpacing: -0.6 },
   iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface },
+  monthPill: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginHorizontal: 16, marginTop: 4 },
+  pillBtn: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: c.surface },
+  flowTrack: { height: 8, borderRadius: 4, backgroundColor: c.surfaceAlt, marginTop: 10, overflow: 'hidden' },
+  flowFill: { height: 8, borderRadius: 4 },
+  tabBar: { flexDirection: 'row', backgroundColor: c.background, paddingHorizontal: 12, paddingVertical: 10 },
+  tabBtn: { flex: 1, paddingVertical: 9, marginHorizontal: 3, borderRadius: 18, alignItems: 'center', backgroundColor: c.surface },
+  tabOn: { backgroundColor: c.primary },
+  tabText: { color: c.text, fontSize: 13, fontWeight: '600' },
+  card: { marginHorizontal: 16, borderRadius: 20, backgroundColor: c.surface, overflow: 'hidden' },
+  crow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 11, paddingHorizontal: 14 },
+  crowLine: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: c.border },
+  cemoji: { fontSize: 20, width: 34, textAlign: 'center' },
+  link: { color: c.primary, fontSize: 14 },
   monthRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 18, marginVertical: 6 },
-  monthText: { color: c.text, fontSize: 18, fontWeight: '600' },
-  hero: { marginHorizontal: 16, marginTop: 6, padding: 20, borderRadius: 24, backgroundColor: c.surface },
+  monthText: { color: c.text, fontSize: 17, fontWeight: '600' },
+  hero: { marginHorizontal: 16, marginTop: 10, padding: 18, borderRadius: 24, backgroundColor: c.surface },
   heroLabel: { color: c.textSecondary, fontSize: 13 },
-  heroNum: { color: c.primary, fontSize: 52, fontFamily: serif, letterSpacing: -1, marginVertical: 2 },
+  heroNum: { color: c.primary, fontSize: 44, fontFamily: serif, letterSpacing: -1, marginVertical: 2 },
   heroRow: { flexDirection: 'row', marginTop: 10 },
   heroCell: { flex: 1 },
   heroSmall: { color: c.textTertiary, fontSize: 12 },
