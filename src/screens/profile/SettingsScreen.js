@@ -176,7 +176,7 @@ export default function SettingsScreen({ navigation }) {
         <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 }}>
           <View style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 18 }}>
             <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700' }}>Show my Google Calendar here</Text>
-            <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 8 }}>In Google Calendar on a computer: Settings → your calendar → “Secret address in iCal format”. Copy that link and paste it below. Events appear here read-only. Keep the link private: anyone with it can see your calendar. It is stored only on this phone.</Text>
+            <Text style={{ color: colors.textSecondary, fontSize: 13, marginTop: 8 }}>In Google Calendar on a computer: Settings → your calendar → “Secret address in iCal format”. Copy that link and paste it below. Events appear here read-only. Keep the link private: anyone with it can see your calendar. It is saved to your account (only you can read it), so your phone and computer show the same calendar.</Text>
             <TextInput value={gEdit || ''} onChangeText={setGEdit} placeholder="https://calendar.google.com/…/basic.ics" placeholderTextColor={colors.textTertiary} autoCapitalize="none" autoCorrect={false}
               style={{ marginTop: 12, backgroundColor: colors.background, color: colors.text, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: colors.border }} accessibilityLabel="Calendar link" />
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 16, alignItems: 'center' }}>
