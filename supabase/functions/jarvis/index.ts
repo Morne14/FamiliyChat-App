@@ -90,14 +90,14 @@ async function handle(jobId: number) {
 
   const model = pickModel(ctx, question);
   const messages: any[] = [{ role: "user", content: `Recent chat (oldest first):\n${chatHistory(ctx)}\n\n---\n${ctx.user.name} asks: ${question}${replied}` }];
-  let tin = 0, tout = 0, searches = 0, reply = "";
+  let tin = 0, tout = 0, searches = 0, reply = "", stuck = true;
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const res = await claude.messages.create({ model, max_tokens: 1024, system: systemPrompt(ctx), tools, messages });
       tin += res.usage.input_tokens; tout += res.usage.output_tokens;
       searches += (res.usage as any).server_tool_use?.web_search_requests ?? 0;
       reply = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("").trim();
-      if (res.stop_reason !== "tool_use") break;
+      if (res.stop_reason !== "tool_use") { stuck = false; break; }
       messages.push({ role: "assistant", content: res.content });
       const results = [];
       for (const b of res.content as any[]) {
@@ -109,6 +109,7 @@ async function handle(jobId: number) {
     }
     const [pin, pout] = PRICE[model];
     const cost = Math.round((tin * pin + tout * pout) + searches * WEB_SEARCH_USD * 1e6);
+    if (stuck) reply = "I got tangled up doing that. Could you ask it a different way?";
     if (ctx.settings?.showProvider) reply += `\n\n· ${model.includes("haiku") ? "Haiku" : "Sonnet"}`;
     await finish(reply || "Done.", { p_status: "done", p_provider: "anthropic", p_model: model, p_in: tin, p_out: tout, p_cost_micros: cost });
   } catch (e) {
