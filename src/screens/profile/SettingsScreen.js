@@ -54,6 +54,7 @@ export default function SettingsScreen({ navigation }) {
     {
       items: [
         { icon: 'person-outline', label: 'Edit Profile', onPress: () => navigation.navigate('EditProfile') },
+        { icon: 'sparkles-outline', label: 'Jarvis assistant', onPress: () => navigation.navigate('Jarvis') },
         { icon: 'star-outline', label: 'Starred Messages', onPress: () => navigation.navigate('StarredMessages') },
         { icon: 'key-outline', label: 'Change Password', onPress: () => navigation.navigate('ChangePassword') },
         { icon: 'shield-checkmark-outline', label: 'Privacy', onPress: () => navigation.navigate('EditProfile', { section: 'privacy' }) },

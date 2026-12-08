@@ -252,3 +252,22 @@ export const syncTimeZone = async () => { try { const tz = Intl.DateTimeFormat()
 // Google Calendar link kept on the account so phone and desktop mirror each other (owner-only on the server)
 export const getGoogleFeed = async () => (await rpc('fc_get_google_feed')) || '';
 export const setGoogleFeed = async (url) => rpc('fc_set_google_feed', { p_url: url || '' });
+
+// Jarvis, the family assistant (permissions are enforced on the server, per person)
+export const JARVIS_ID = 'jarvis';
+export const jarvisOpenChat = async () => rpc('fc_jarvis_open_chat');
+export const jarvisGetSettings = async () => rpc('fc_jarvis_get_settings');
+export const jarvisSaveSettings = async ({ enabled, voiceReplies, morningBrief, briefTime, showProvider }) =>
+  rpc('fc_jarvis_save_settings', { p_enabled: enabled, p_voice: voiceReplies, p_brief: morningBrief, p_brief_time: briefTime, p_show_provider: showProvider });
+export const jarvisMemories = async () => rpc('fc_jarvis_memories');
+export const jarvisDeleteMemory = async (id) => rpc('fc_jarvis_delete_memory', { p_id: id ?? null });
+export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
+export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
+export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
+export const jarvisUsage = async () => rpc('fc_jarvis_usage');
+// Jarvis puts [[jarvis-action:ID]] at the end of a reply that needs Approve. Split it out for display.
+export const splitJarvisMarkers = (text) => {
+  const actions = [];
+  const clean = String(text || '').replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (_, id) => { actions.push(id); return ''; }).trim();
+  return { clean, actions };
+};

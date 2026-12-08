@@ -18,7 +18,8 @@ import ForwardSheet from './ForwardSheet';
 import LinkPreviewCard from './LinkPreviewCard';
 import RichText from './RichText';
 import { extractUrl } from '../../utils/linkPreview';
-import { deleteMessage, starMessage, editMessage, pinMessage, reactToMessage } from '../../api/chat.api';
+import { deleteMessage, starMessage, editMessage, pinMessage, reactToMessage, jarvisAsk, splitJarvisMarkers, JARVIS_ID } from '../../api/chat.api';
+import JarvisApproval from './JarvisApproval';
 import { useChatStore } from '../../store';
 import { useSocket } from '../../contexts/SocketContext';
 import { retrySend, discardPending } from '../../utils/outbox';
@@ -82,7 +83,15 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const isDeleted = message.deletedForEveryone;
   const canEdit = isOwn && !isDeleted && message.type === 'TEXT';
   const isViewableMedia = message.type === 'IMAGE' || message.type === 'VIDEO';
-  const linkUrl = message.type === 'TEXT' && !isDeleted ? extractUrl(message.content) : null;
+  const isJarvis = message.senderId === JARVIS_ID;
+  const jarvisParts = isJarvis && message.type === 'TEXT' ? splitJarvisMarkers(message.content) : null;
+  const textContent = jarvisParts ? jarvisParts.clean : message.content;
+  const linkUrl = message.type === 'TEXT' && !isDeleted ? extractUrl(textContent) : null;
+  const askJarvis = async () => {
+    setMenuVisible(false);
+    try { await jarvisAsk(message.id); Alert.alert('Asked Jarvis', 'The answer will appear in this chat in a moment.'); }
+    catch (e) { Alert.alert('Jarvis', e.message || 'Could not ask Jarvis'); }
+  };
 
   const handleDelete = (forEveryone) => {
     Alert.alert('Delete message', forEveryone ? 'Delete for everyone?' : 'Delete for me?', [
@@ -258,9 +267,9 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                       // one plain, non-interactive Text, so a shared link's
                       // URL couldn't be tapped at all.
                       (() => {
-                        const idx = message.content.indexOf(linkUrl);
-                        const before = message.content.slice(0, idx);
-                        const after = message.content.slice(idx + linkUrl.length);
+                        const idx = textContent.indexOf(linkUrl);
+                        const before = textContent.slice(0, idx);
+                        const after = textContent.slice(idx + linkUrl.length);
                         return (
                           <>
                             {before}
@@ -271,9 +280,10 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                           </>
                         );
                       })()
-                    ) : message.content}
+                    ) : textContent}
                   </Text>
                   {linkUrl && <LinkPreviewCard url={linkUrl} />}
+                  {jarvisParts?.actions.map((id) => <JarvisApproval key={id} actionId={id} />)}
                 </>
               )}
               {message.type === 'IMAGE' && album && album.length > 1 && (
@@ -427,6 +437,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                 ...(isViewableMedia && !isDeleted
                   ? [{ label: 'Save', icon: 'download-outline', onPress: () => { handleSaveMedia(); setMenuVisible(false); } }]
                   : []),
+                ...(!isJarvis && !isDeleted ? [{ label: 'Ask Jarvis', icon: 'sparkles-outline', onPress: askJarvis }] : []),
                 { label: 'Add to calendar', icon: 'calendar-outline', onPress: addToCalendar },
                 { label: 'Add as task', icon: 'checkbox-outline', onPress: addAsTask },
                 { label: 'Forward', icon: 'arrow-redo-outline', onPress: () => { setMenuVisible(false); setForwardVisible(true); } },

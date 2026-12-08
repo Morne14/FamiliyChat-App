@@ -33,6 +33,7 @@ import StatusViewerScreen from '../screens/main/StatusViewerScreen';
 import StarredMessagesScreen from '../screens/profile/StarredMessagesScreen';
 import AdminScreen from '../screens/admin/AdminScreen';
 import BotsScreen from '../screens/admin/BotsScreen';
+import JarvisScreen from '../screens/profile/JarvisScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import PlannerScreen from '../screens/main/PlannerScreen';
 import MoneyScreen from '../screens/main/MoneyScreen';
@@ -228,6 +229,7 @@ export default function MainNavigator() {
       <Stack.Screen name="StatusViewer" component={StatusViewerScreen} options={{ presentation: 'fullScreenModal' }} />
       <Stack.Screen name="StarredMessages" component={StarredMessagesScreen} />
       <Stack.Screen name="Bots" component={BotsScreen} />
+      <Stack.Screen name="Jarvis" component={JarvisScreen} />
       <Stack.Screen name="ArrangeChats" component={ArrangeChatsScreen} />
       <Stack.Screen name="EventEdit" component={EventEditScreen} />
       <Stack.Screen name="TaskList" component={TaskListScreen} />
