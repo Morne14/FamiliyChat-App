@@ -79,7 +79,7 @@ export const getMessagePreview = (message) => {
       return Number.isFinite(secs) && secs > 0 ? `🎤 Voice message (${formatDuration(secs)})` : '🎤 Voice message';
     }
     case 'FILE': return '📎 File';
-    default: return message.content || '';
+    default: return String(message.content || '').replace(/\[\[jarvis-[a-z]+:[^\]]*\]\]/g, '').trim();
   }
 };
 

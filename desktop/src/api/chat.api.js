@@ -245,3 +245,14 @@ export const setGoogleFeed = async (url) => rpc('fc_set_google_feed', { p_url: u
 // Personal chat order: ids from top to bottom; chats not listed follow by latest message
 export const setChatOrder = async (conversationIds) => rpc('fc_set_chat_order', { p_ids: conversationIds });
 export const resetChatOrder = async () => rpc('fc_reset_chat_order');
+
+// Jarvis, the family assistant (permissions are enforced on the server)
+export const JARVIS_ID = 'jarvis';
+export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
+export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
+export const jarvisOpenChat = async () => rpc('fc_jarvis_open_chat');
+export const splitJarvisMarkers = (text) => {
+  const actions = [];
+  const clean = String(text || '').replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (_, id) => { actions.push(id); return ''; }).trim();
+  return { clean, actions };
+};

@@ -4,6 +4,27 @@ import { useSignedUrl } from '../utils/media';
 import { getMessagePreview } from '../utils/formatters';
 import { parseBotHtml } from '../utils/richText';
 import { saveMedia, fileNameFor } from '../utils/download';
+import { jarvisAsk, jarvisDecide, splitJarvisMarkers, JARVIS_ID } from '../api/chat.api';
+
+const DECIDED = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work', other: 'Only the person who asked can approve this' };
+// Approve / Cancel under a Jarvis reply that wants to do something. The server checks who may decide.
+function JarvisApproval({ actionId }) {
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState(null);
+  const decide = async (approve) => {
+    setBusy(true);
+    try { const r = await jarvisDecide(actionId, approve); setStatus(r?.status || 'done'); }
+    catch (e) { setStatus(/not found/i.test(e.message) ? 'other' : 'failed'); }
+    setBusy(false);
+  };
+  if (status) return <div className="forwarded" style={{ marginTop: 6 }}>{DECIDED[status] || status}</div>;
+  return (
+    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+      <button className="jarvis-btn primary" disabled={busy} onClick={() => decide(true)}>Approve</button>
+      <button className="jarvis-btn" disabled={busy} onClick={() => decide(false)}>Cancel</button>
+    </div>
+  );
+}
 
 const SENDER_COLORS = ['#E542A3', '#53BDEB', '#E8A33D', '#20A779', '#B86BE0', '#F15C6D', '#17A2B8', '#7F9CF5'];
 const senderColor = (id = '') => {
@@ -115,6 +136,9 @@ function Message({ message, me, isGroup, showSender, quickReactions, onReact, on
             <button title="Reply" onClick={() => onReply(message)}>↩️</button>
             <button title="Star" onClick={() => onStar(message)}>⭐</button>
             <button title="Pin" onClick={() => onPin(message)}>📌</button>
+            {message.senderId !== JARVIS_ID && (
+              <button title="Ask Jarvis" onClick={() => jarvisAsk(message.id).then(() => alert('Asked Jarvis. The answer will appear in this chat in a moment.')).catch((e) => alert(e.message || 'Could not ask Jarvis'))}>✨</button>
+            )}
             {isOwn && message.type === 'TEXT' && (
               <button title="Edit" onClick={() => { setDraft(message.content || ''); setEditing(true); }}>✏️</button>
             )}
@@ -171,7 +195,15 @@ function Message({ message, me, isGroup, showSender, quickReactions, onReact, on
             </div>
           </div>
         ) : message.type === 'TEXT' ? (
-          <div className="body">{message.format === 'html' ? <RichBody html={message.content} /> : <LinkText text={message.content} />}</div>
+          (() => {
+            const j = message.senderId === JARVIS_ID ? splitJarvisMarkers(message.content) : null;
+            return (
+              <div className="body">
+                {message.format === 'html' ? <RichBody html={message.content} /> : <LinkText text={j ? j.clean : message.content} />}
+                {j?.actions.map((id) => <JarvisApproval key={id} actionId={id} />)}
+              </div>
+            );
+          })()
         ) : (
           <>
             <Media message={message} onOpen={onOpenMedia} />

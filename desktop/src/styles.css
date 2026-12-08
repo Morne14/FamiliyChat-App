@@ -146,7 +146,7 @@ input, textarea { font-family: inherit; }
 .reactions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
 .reaction {
   background: var(--panel-2); border: 1px solid var(--border);
-  border-radius: 10px; padding: 1px 7px; font-size: 12px; cursor: pointer;
+  border-radius: 10px; padding: 1px 7px; font-size: 12px; cursor: pointer; color: var(--text);
   display: inline-flex; gap: 3px; align-items: center;
 }
 .reaction.mine { border-color: var(--accent); }
@@ -330,3 +330,8 @@ audio { color-scheme: dark; max-width: 100%; }
 
 .lb-nav { position: absolute; top: 50%; transform: translateY(-50%); z-index: 51; background: rgba(0,0,0,.5); color: #fff; border: 0; font-size: 36px; width: 48px; height: 64px; border-radius: 10px; cursor: pointer; }
 .lb-prev { left: 18px; } .lb-next { right: 18px; }
+
+/* Jarvis Approve / Cancel */
+.jarvis-btn { flex: none; width: auto; border-radius: 14px; padding: 5px 14px; font-size: 13px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: transparent; color: var(--text); }
+.jarvis-btn.primary { background: var(--accent); border-color: var(--accent); color: #1a1a1a; }
+.jarvis-btn:disabled { opacity: .5; cursor: default; }
