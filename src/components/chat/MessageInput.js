@@ -59,6 +59,11 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
     typingTimer.current = setTimeout(() => onStopTyping?.(), 2000);
   };
 
+  // Typing "@" or the start of "@jarvis" offers a chip that completes it
+  const atWord = /(^|\s)@([a-z]*)$/i.exec(text);
+  const suggestJarvis = !!atWord && 'jarvis'.startsWith(atWord[2].toLowerCase()) && atWord[2].length < 6;
+  const pickJarvis = () => setText(text.replace(/@[a-z]*$/i, '@jarvis '));
+
   // The message shows in the chat straight away and the input clears; the upload + server call happen behind it
   // (see utils/outbox.js). A failure leaves a "Not sent — Retry / Delete" bubble instead of a popup.
   const send = useCallback((payload) => {
@@ -224,6 +229,15 @@ export default function MessageInput({ conversationId, replyTo, onCancelReply, o
             <Ionicons name="close" size={18} color={colors.icon} />
           </TouchableOpacity>
         </View>
+      )}
+
+      {suggestJarvis && !recording && (
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Mention Jarvis" onPress={pickJarvis}
+          style={{ flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', marginLeft: 52, marginBottom: 6, paddingVertical: 6, paddingHorizontal: 12, borderRadius: 16, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
+          <Text>✨</Text>
+          <Text style={{ color: colors.text, fontWeight: '600' }}>@jarvis</Text>
+          <Text style={{ color: colors.textSecondary, fontSize: 12 }}>ask the family assistant</Text>
+        </TouchableOpacity>
       )}
 
       {recording ? (
