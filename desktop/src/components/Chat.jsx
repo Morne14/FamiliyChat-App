@@ -17,6 +17,7 @@ import Settings from './Settings';
 import { ScheduledListModal, formatWhen } from './Scheduled';
 import Status from './Status';
 import Planner from './Planner';
+import Home from './Home';
 import { syncTimeZone, setChatOrder, resetChatOrder } from '../api/chat.api';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -43,6 +44,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
   const [showSettings, setShowSettings] = useState(false);
   const [showStatus, setShowStatus] = useState(false);
   const [showPlanner, setShowPlanner] = useState(false);
+  const [showHome, setShowHome] = useState(false);
   useEffect(() => { syncTimeZone(); }, []);
   const [menu, setMenu] = useState(null);            // { x, y, conv } context menu for a chat
   const [showArchived, setShowArchived] = useState(false);
@@ -523,6 +525,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
           <Avatar uri={me.avatar} name={me.name} size={38} />
           <div className="sidebar-title" title={me.name}>Chats</div>
           <button className="icon-btn" title="Planner" onClick={() => setShowPlanner(true)}>📅</button>
+          {!me.isChild && <button className="icon-btn" title="Home: alarm, cameras, lights" onClick={() => setShowHome(true)}>🏠</button>}
           <button className="icon-btn" title="Status" onClick={() => setShowStatus(true)}>◔</button>
           <button className="icon-btn" title="New chat or group" onClick={() => setShowNew(true)}>＋</button>
           <button className="icon-btn" title="Settings" onClick={() => setShowSettings(true)}>⚙</button>
@@ -643,6 +646,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
           onOpenChat={async (id) => { setShowSettings(false); await loadConversations(); openConversation(id); }} />
       )}
       {showPlanner && <Planner onClose={() => setShowPlanner(false)} />}
+      {showHome && <Home onClose={() => setShowHome(false)} />}
       {showStatus && <Status me={me} onClose={() => setShowStatus(false)} />}
 
       {menu && (
