@@ -33,3 +33,7 @@ export const homeDeleteSchedule = (id) => rpc('fc_home_delete_schedule', { p_id:
 // nightly "alarm still off" reminder: 'HH:MM' or null (off). Only the owner can change it.
 export const homeArmReminderTime = () => rpc('fc_home_arm_reminder_time');
 export const homeSetArmReminder = (time) => rpc('fc_home_set_arm_reminder', { p_time: time || '' });
+export const homeAlertPrefs = () => rpc('fc_home_alert_prefs');
+export const homeSetAlertPrefs = (p) => rpc('fc_home_set_alert_prefs', {
+  p_photo: p.photo, p_hub: p.hub, p_reminder: p.reminder, p_quiet_start: p.quietStart || '', p_quiet_end: p.quietEnd || '',
+});

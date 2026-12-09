@@ -98,15 +98,108 @@ BEGIN
   RETURN v_me;
 END $$;
 
--- message every adult in their Jarvis chat (→ push)
-CREATE OR REPLACE FUNCTION familychat.home_alert(p_text text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+-- ---------- alerts: per-person choices and quiet hours ----------
+-- kinds: alarm, intrusion (opened while armed), security (PIN lock): ALWAYS delivered, even in quiet hours.
+--        photo, hub (offline / back online), reminder, other: each person can switch off; held during quiet hours
+--        and delivered as one summary when quiet hours end.
+CREATE TABLE IF NOT EXISTS familychat."HomeAlertPrefs" (
+  "userId" text PRIMARY KEY REFERENCES familychat."User"(id) ON DELETE CASCADE,
+  photo boolean NOT NULL DEFAULT true,
+  hub boolean NOT NULL DEFAULT true,
+  reminder boolean NOT NULL DEFAULT true,
+  "quietStart" time,                 -- both NULL = no quiet hours
+  "quietEnd" time,
+  "updatedAt" timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS familychat."HomeAlertHeld" (
+  id bigserial PRIMARY KEY,
+  "userId" text NOT NULL REFERENCES familychat."User"(id) ON DELETE CASCADE,
+  text text NOT NULL,
+  "createdAt" timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE familychat."HomeAlertPrefs" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE familychat."HomeAlertHeld" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON familychat."HomeAlertPrefs", familychat."HomeAlertHeld" FROM PUBLIC, anon, authenticated;
+
+-- is it quiet hours for this person right now (their own time zone)?
+CREATE OR REPLACE FUNCTION familychat.home_is_quiet(p_user text) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
   SET search_path TO 'familychat', 'public' AS $$
-DECLARE u record;
+  SELECT coalesce((SELECT CASE WHEN p."quietStart" IS NULL OR p."quietEnd" IS NULL OR p."quietStart" = p."quietEnd" THEN false
+                               WHEN p."quietStart" < p."quietEnd" THEN t >= p."quietStart" AND t < p."quietEnd"
+                               ELSE t >= p."quietStart" OR t < p."quietEnd" END
+                   FROM "HomeAlertPrefs" p,
+                        LATERAL (SELECT (now() AT TIME ZONE coalesce((SELECT "timeZone" FROM "User" WHERE id = p_user), 'America/Toronto'))::time AS t) x
+                   WHERE p."userId" = p_user), false)
+$$;
+
+-- message every adult in their Jarvis chat (→ push), respecting each person's choices
+CREATE OR REPLACE FUNCTION familychat.home_alert(p_text text, p_kind text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public' AS $$
+DECLARE u record; p "HomeAlertPrefs";
 BEGIN
   FOR u IN SELECT id FROM "User" WHERE "isActive" AND NOT "isBot" AND familychat.jarvis_level(id) IN ('adult', 'owner') LOOP
-    PERFORM familychat.jarvis_post(familychat.jarvis_dm(u.id), p_text);
+    IF p_kind IN ('alarm', 'intrusion', 'security') THEN
+      PERFORM familychat.jarvis_post(familychat.jarvis_dm(u.id), p_text);
+      CONTINUE;
+    END IF;
+    SELECT * INTO p FROM "HomeAlertPrefs" WHERE "userId" = u.id;
+    CONTINUE WHEN FOUND AND ((p_kind = 'photo' AND NOT p.photo) OR (p_kind = 'hub' AND NOT p.hub) OR (p_kind = 'reminder' AND NOT p.reminder));
+    IF familychat.home_is_quiet(u.id) THEN
+      INSERT INTO "HomeAlertHeld" ("userId", text) VALUES (u.id, p_text);
+    ELSE
+      PERFORM familychat.jarvis_post(familychat.jarvis_dm(u.id), p_text);
+    END IF;
   END LOOP;
 END $$;
+-- old one-argument form (anything not tagged counts as optional)
+CREATE OR REPLACE FUNCTION familychat.home_alert(p_text text) RETURNS void LANGUAGE sql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public' AS $$ SELECT familychat.home_alert(p_text, 'other') $$;
+
+-- when quiet hours end: one summary of what was held (called every minute by the watchdog)
+CREATE OR REPLACE FUNCTION familychat.home_deliver_held() RETURNS int LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public' AS $$
+DECLARE u record; v_text text; v_n int := 0; v_count int;
+BEGIN
+  FOR u IN SELECT DISTINCT "userId" AS id FROM "HomeAlertHeld" LOOP
+    CONTINUE WHEN familychat.home_is_quiet(u.id);
+    SELECT count(*) INTO v_count FROM "HomeAlertHeld" WHERE "userId" = u.id;
+    -- photo markers stay, so the pictures still show; times are the person's own
+    SELECT string_agg('• ' || to_char("createdAt" AT TIME ZONE coalesce((SELECT "timeZone" FROM "User" WHERE id = u.id), 'America/Toronto'), 'HH24:MI') || '  ' || text, E'\n' ORDER BY id)
+      INTO v_text FROM (SELECT * FROM "HomeAlertHeld" WHERE "userId" = u.id ORDER BY id DESC LIMIT 20) x;
+    PERFORM familychat.jarvis_post(familychat.jarvis_dm(u.id), '🌙 While your quiet hours were on (' || v_count || '):' || E'\n' || v_text ||
+      CASE WHEN v_count > 20 THEN E'\n…and ' || (v_count - 20) || ' older ones in the Home tab activity.' ELSE '' END);
+    DELETE FROM "HomeAlertHeld" WHERE "userId" = u.id;
+    v_n := v_n + 1;
+  END LOOP;
+  RETURN v_n;
+END $$;
+
+-- app: my alert choices
+CREATE OR REPLACE FUNCTION public.fc_home_alert_prefs() RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public', 'auth' AS $$
+DECLARE v_me text := familychat.home_require_adult(); p "HomeAlertPrefs";
+BEGIN
+  SELECT * INTO p FROM "HomeAlertPrefs" WHERE "userId" = v_me;
+  RETURN jsonb_build_object('photo', coalesce(p.photo, true), 'hub', coalesce(p.hub, true), 'reminder', coalesce(p.reminder, true),
+    'quietStart', to_char(p."quietStart", 'HH24:MI'), 'quietEnd', to_char(p."quietEnd", 'HH24:MI'),
+    'held', (SELECT count(*) FROM "HomeAlertHeld" WHERE "userId" = v_me));
+END $$;
+
+CREATE OR REPLACE FUNCTION public.fc_home_set_alert_prefs(p_photo boolean, p_hub boolean, p_reminder boolean, p_quiet_start text, p_quiet_end text)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public', 'auth' AS $$
+DECLARE v_me text := familychat.home_require_adult(); v_re text := '^([01]?[0-9]|2[0-3]):[0-5][0-9]$';
+BEGIN
+  IF (nullif(p_quiet_start, '') IS NULL) <> (nullif(p_quiet_end, '') IS NULL) THEN RAISE EXCEPTION 'Give both a start and an end for quiet hours, or neither'; END IF;
+  IF nullif(p_quiet_start, '') IS NOT NULL AND (p_quiet_start !~ v_re OR p_quiet_end !~ v_re) THEN RAISE EXCEPTION 'Times must look like 22:30'; END IF;
+  IF nullif(p_quiet_start, '') IS NOT NULL AND p_quiet_start::time = p_quiet_end::time THEN RAISE EXCEPTION 'Quiet hours can''t start and end at the same time'; END IF;
+  INSERT INTO "HomeAlertPrefs" ("userId", photo, hub, reminder, "quietStart", "quietEnd", "updatedAt")
+  VALUES (v_me, coalesce(p_photo, true), coalesce(p_hub, true), coalesce(p_reminder, true), nullif(p_quiet_start, '')::time, nullif(p_quiet_end, '')::time, now())
+  ON CONFLICT ("userId") DO UPDATE SET photo = EXCLUDED.photo, hub = EXCLUDED.hub, reminder = EXCLUDED.reminder,
+    "quietStart" = EXCLUDED."quietStart", "quietEnd" = EXCLUDED."quietEnd", "updatedAt" = now();
+END $$;
+REVOKE ALL ON FUNCTION familychat.home_alert(text, text), familychat.home_alert(text), familychat.home_deliver_held(), familychat.home_is_quiet(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fc_home_alert_prefs(), public.fc_home_set_alert_prefs(boolean, boolean, boolean, text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fc_home_alert_prefs(), public.fc_home_set_alert_prefs(boolean, boolean, boolean, text, text) TO authenticated;
 
 -- ask every camera on the hub for a picture to go with an alert (at most one per camera per 30 s)
 CREATE OR REPLACE FUNCTION familychat.home_alert_cameras(p_hub text, p_reason text) RETURNS void LANGUAGE sql SECURITY DEFINER
@@ -206,7 +299,7 @@ BEGIN
          "lockedUntil" = CASE WHEN "failedCount" + 1 >= 5 THEN now() + interval '15 minutes' END
    WHERE "userId" = p_user RETURNING * INTO p;
   IF p."lockedUntil" IS NOT NULL THEN
-    PERFORM familychat.home_alert('🔐 Security PIN locked for 15 minutes after 5 wrong tries (' || (SELECT name FROM "User" WHERE id = p_user) || ').');
+    PERFORM familychat.home_alert('🔐 Security PIN locked for 15 minutes after 5 wrong tries (' || (SELECT name FROM "User" WHERE id = p_user) || ').', 'security');
     INSERT INTO "HomeEvent" ("userId", kind, message) VALUES (p_user, 'security', 'PIN locked after 5 wrong tries');
   END IF;
   RETURN false;
@@ -309,7 +402,7 @@ BEGIN
   IF jsonb_typeof(p_states) <> 'array' OR jsonb_array_length(p_states) > 300 THEN RAISE EXCEPTION 'states must be an array of up to 300 devices'; END IF;
   IF NOT h.online THEN
     INSERT INTO "HomeEvent" ("hubId", kind, message) VALUES (h.id, 'hub', h.name || ' is online');
-    IF h."lastSeenAt" IS NOT NULL THEN PERFORM familychat.home_alert('✅ ' || h.name || ' is back online.'); END IF;
+    IF h."lastSeenAt" IS NOT NULL THEN PERFORM familychat.home_alert('✅ ' || h.name || ' is back online.', 'hub'); END IF;
   END IF;
   UPDATE "HomeHub" SET "lastSeenAt" = now(), online = true WHERE id = h.id;
 
@@ -333,7 +426,7 @@ BEGIN
     IF d.kind = 'alarm' AND old.state->>'state' IS DISTINCT FROM d.state->>'state' THEN
       INSERT INTO "HomeEvent" ("hubId", "deviceId", kind, message) VALUES (h.id, d.id, 'alarm', 'Alarm: ' || familychat.home_alarm_label(d.state->>'state'));
       IF d.state->>'state' = 'triggered' THEN
-        PERFORM familychat.home_alert('🚨 ALARM at home! ' || coalesce('Last opened: ' || (SELECT name FROM "HomeDevice" WHERE "hubId" = h.id AND kind = 'zone' AND (state->>'open')::boolean ORDER BY "updatedAt" DESC LIMIT 1), 'Check the cameras.'));
+        PERFORM familychat.home_alert('🚨 ALARM at home! ' || coalesce('Last opened: ' || (SELECT name FROM "HomeDevice" WHERE "hubId" = h.id AND kind = 'zone' AND (state->>'open')::boolean ORDER BY "updatedAt" DESC LIMIT 1), 'Check the cameras.'), 'alarm');
         PERFORM familychat.home_alert_cameras(h.id, 'the alarm went off');
       END IF;
       v_alarm := d.state;
@@ -341,7 +434,7 @@ BEGIN
       INSERT INTO "HomeEvent" ("hubId", "deviceId", kind, message)
       VALUES (h.id, d.id, 'zone', d.name || CASE WHEN (d.state->>'open')::boolean THEN ' opened' ELSE ' closed' END);
       IF (d.state->>'open')::boolean AND v_alarm->>'state' IN ('armed_away', 'armed_home') THEN
-        PERFORM familychat.home_alert('⚠️ ' || d.name || ' opened while the alarm is ' || lower(familychat.home_alarm_label(v_alarm->>'state')) || '.');
+        PERFORM familychat.home_alert('⚠️ ' || d.name || ' opened while the alarm is ' || lower(familychat.home_alarm_label(v_alarm->>'state')) || '.', 'intrusion');
         PERFORM familychat.home_alert_cameras(h.id, d.name || ' opened');
       END IF;
     ELSIF d.kind = 'lock' AND (old.state->>'locked') IS DISTINCT FROM (d.state->>'locked') THEN
@@ -390,7 +483,7 @@ BEGIN
   IF v_reason IS NOT NULL THEN
     UPDATE "HomeCommand" SET params = (params - 'alert') || jsonb_build_object('alertSent', params->'alert') WHERE "deviceId" = d.id AND action = 'snapshot' AND status IN ('queued', 'sent') AND params ? 'alert';
     INSERT INTO "HomeAlertPhoto" ("deviceId", jpeg, reason) VALUES (d.id, v_bytes, v_reason) RETURNING id INTO v_photo;
-    PERFORM familychat.home_alert('📷 ' || d.name || ' at ' || to_char(now() AT TIME ZONE 'America/Toronto', 'HH24:MI:SS') || ', when ' || v_reason || ' [[jarvis-photo:' || v_photo || ']]');
+    PERFORM familychat.home_alert('📷 ' || d.name || ' at ' || to_char(now() AT TIME ZONE 'America/Toronto', 'HH24:MI:SS') || ', when ' || v_reason || ' [[jarvis-photo:' || v_photo || ']]', 'photo');
   END IF;
 END $$;
 
@@ -409,7 +502,7 @@ DECLARE h record;
 BEGIN
   FOR h IN UPDATE "HomeHub" SET online = false WHERE online AND "lastSeenAt" < now() - interval '2 minutes' RETURNING * LOOP
     INSERT INTO "HomeEvent" ("hubId", kind, message) VALUES (h.id, 'hub', h.name || ' went offline');
-    PERFORM familychat.home_alert('📴 ' || h.name || ' has gone offline. The alarm still works on its own, but the app can''t see or control the house until it''s back.');
+    PERFORM familychat.home_alert('📴 ' || h.name || ' has gone offline. The alarm still works on its own, but the app can''t see or control the house until it''s back.', 'hub');
   END LOOP;
   UPDATE "HomeCommand" SET status = 'expired', "finishedAt" = now() WHERE status IN ('queued', 'sent') AND "createdAt" < now() - interval '60 seconds';
   DELETE FROM "HomeEvent" WHERE "createdAt" < now() - interval '365 days';

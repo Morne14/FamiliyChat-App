@@ -25,7 +25,7 @@ BEGIN
   SELECT name INTO v_scene FROM "HomeScene" WHERE lower(name) IN ('goodnight', 'good night', 'night') LIMIT 1;
   PERFORM familychat.home_alert('🔓 It''s ' || to_char(v_local, 'HH24:MI') || ' and the alarm is still off.' ||
     coalesce(' Still open: ' || v_open || '.', '') ||
-    CASE WHEN v_scene IS NOT NULL THEN ' Tap "' || v_scene || '" in the Home tab, or tell me "run ' || v_scene || '".' ELSE ' Arm it in the Home tab, or tell me "arm stay".' END);
+    CASE WHEN v_scene IS NOT NULL THEN ' Tap "' || v_scene || '" in the Home tab, or tell me "run ' || v_scene || '".' ELSE ' Arm it in the Home tab, or tell me "arm stay".' END, 'reminder');
   INSERT INTO "HomeEvent" ("hubId", kind, message) VALUES (a."hubId", 'automation', 'Reminder: alarm still off at ' || to_char(v_local, 'HH24:MI'));
   RETURN true;
 END $$;
@@ -36,6 +36,7 @@ CREATE OR REPLACE FUNCTION familychat.home_minute() RETURNS void LANGUAGE plpgsq
 BEGIN
   PERFORM familychat.home_run_schedules();
   BEGIN PERFORM familychat.home_arm_reminder(); EXCEPTION WHEN OTHERS THEN RAISE WARNING 'arm reminder: %', SQLERRM; END;
+  BEGIN PERFORM familychat.home_deliver_held(); EXCEPTION WHEN OTHERS THEN RAISE WARNING 'held alerts: %', SQLERRM; END;
 END $$;
 REVOKE ALL ON FUNCTION familychat.home_minute() FROM PUBLIC, anon, authenticated;
 SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'home-schedules';
