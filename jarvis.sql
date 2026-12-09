@@ -296,9 +296,9 @@ BEGIN
     IF v_url IS NULL THEN RAISE EXCEPTION 'Workflow "%" is not on the allow-list', p_input->>'workflow'; END IF;
     PERFORM net.http_post(url := v_url, body := coalesce(p_input->'payload', '{}'::jsonb), headers := '{"Content-Type":"application/json"}'::jsonb);
     v_out := jsonb_build_object('started', p_input->>'workflow');
-  WHEN 'home_status' THEN
-    v_out := CASE WHEN to_regprocedure('familychat.jarvis_home_status()') IS NULL THEN jsonb_build_object('status', 'not connected yet')
-                  ELSE familychat.jarvis_home_status() END;
+  WHEN 'home_status', 'home_control', 'home_arm', 'home_run_scene' THEN
+    IF to_regprocedure('familychat.jarvis_home_tool(text,text,jsonb)') IS NULL THEN v_out := jsonb_build_object('status', 'not connected yet');
+    ELSE v_out := familychat.jarvis_home_tool(p_conv, p_tool, p_input); END IF;   -- home-jarvis.sql
   ELSE
     RAISE EXCEPTION 'Unknown tool %', p_tool;
   END CASE;
@@ -492,6 +492,9 @@ BEGIN
     UPDATE "JarvisAction" SET status = 'done', output = v_out, "decidedAt" = now() WHERE id = a.id;
     v_text := CASE a.tool WHEN 'create_event' THEN 'Done: "' || (a.input->>'title') || '" is in the calendar.'
                           WHEN 'run_n8n_workflow' THEN 'Done: started ' || (a.input->>'workflow') || '.'
+                          WHEN 'home_arm' THEN 'Sent: arming the alarm (' || CASE a.input->>'action' WHEN 'arm_away' THEN 'away' ELSE 'stay' END || '). If a door is open it won''t arm; the Home tab will say.'
+                          WHEN 'home_run_scene' THEN 'Sent: scene "' || coalesce(v_out->>'scene', a.input->>'scene') || '"' ||
+                            CASE WHEN jsonb_array_length(coalesce(v_out->'skipped', '[]')) > 0 THEN ' (skipped: ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(v_out->'skipped') x) || ')' ELSE '' END || '.'
                           ELSE 'Done.' END;
   EXCEPTION WHEN OTHERS THEN
     UPDATE "JarvisAction" SET status = 'failed', output = jsonb_build_object('error', SQLERRM), "decidedAt" = now() WHERE id = a.id;

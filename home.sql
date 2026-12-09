@@ -427,7 +427,13 @@ CREATE OR REPLACE FUNCTION familychat.jarvis_home_status() RETURNS jsonb LANGUAG
     'openZones', (SELECT coalesce(jsonb_agg(name), '[]') FROM "HomeDevice" WHERE kind = 'zone' AND NOT hidden AND (state->>'open')::boolean),
     'climate', (SELECT jsonb_agg(jsonb_build_object('name', name, 'current', state->'current', 'target', state->'target', 'mode', state->'mode')) FROM "HomeDevice" WHERE kind = 'climate' AND NOT hidden),
     'lightsOn', (SELECT coalesce(jsonb_agg(name), '[]') FROM "HomeDevice" WHERE kind IN ('light', 'switch') AND NOT hidden AND (state->>'on')::boolean),
-    'locks', (SELECT jsonb_agg(jsonb_build_object('name', name, 'locked', state->'locked')) FROM "HomeDevice" WHERE kind = 'lock' AND NOT hidden))
+    'locks', (SELECT jsonb_agg(jsonb_build_object('name', name, 'locked', state->'locked')) FROM "HomeDevice" WHERE kind = 'lock' AND NOT hidden),
+    'devices', (SELECT coalesce(jsonb_agg(jsonb_build_object('name', name, 'kind', kind, 'room', room,
+        'state', CASE WHEN (state->>'unavailable')::boolean THEN 'unavailable'
+                      WHEN kind IN ('light', 'switch') THEN CASE WHEN (state->>'on')::boolean THEN 'on' || coalesce(' ' || (state->>'brightness') || '%', '') ELSE 'off' END
+                      WHEN kind = 'zone' THEN CASE WHEN (state->>'open')::boolean THEN 'open' ELSE 'closed' END
+                      ELSE NULL END) ORDER BY kind, name), '[]')
+      FROM "HomeDevice" WHERE NOT hidden AND kind IN ('light', 'switch', 'zone', 'lock', 'climate', 'camera')))
 $$;
 -- jarvis_tool_exec's home_status branch calls this (patched in jarvis.sql)
 

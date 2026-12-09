@@ -37,13 +37,13 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok((await run(jk, 'set_reminder', { text: 'feed cat', at: new Date(Date.now() + 3600e3).toISOString() })).ok === true, 'child can set a reminder');
     const jc = await job(CHANEL, dmC);
     ok((await run(jc, 'run_n8n_workflow', { workflow: 'x' })).ok === false, 'adult cannot run n8n (owner only)');
-    ok((await run(jc, 'home_status', {})).ok === false, 'adult cannot see home status');
+    ok((await run(jk, 'home_status', {})).ok === false, 'child cannot see home status (adults can: see audit-home-jarvis.js)');
     ok((await run(jc, 'list_tasks', {})).ok === true, 'adult can list tasks');
     ok((await run(jc, 'money_summary', {})).ok === true, 'adult can get money summary');
     const jm = await job(MORNE, dmM);
     ok((await run(jm, 'home_status', {})).ok === true, 'owner can use home_status');
     const denied = await one(`select count(*)::int n from familychat."JarvisAction" where "userId"=$1 and status='denied'`, [KAYLEE]);
-    ok(denied.n === 7, 'denied attempts are logged', denied.n);
+    ok(denied.n === 8, 'denied attempts are logged', denied.n);
     const finished = await job(CHANEL, dmC); await c.query(`update familychat."JarvisJob" set status='done' where id=$1`, [finished]);
     ok((await run(finished, 'list_tasks', {})).ok === false, 'tools refuse a job that is not running');
 
