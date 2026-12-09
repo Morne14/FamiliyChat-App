@@ -34,6 +34,7 @@ import StarredMessagesScreen from '../screens/profile/StarredMessagesScreen';
 import AdminScreen from '../screens/admin/AdminScreen';
 import BotsScreen from '../screens/admin/BotsScreen';
 import JarvisScreen from '../screens/profile/JarvisScreen';
+import HomeScreen from '../screens/main/HomeScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import PlannerScreen from '../screens/main/PlannerScreen';
 import MoneyScreen from '../screens/main/MoneyScreen';
@@ -56,6 +57,7 @@ const Stack = createNativeStackNavigator();
 
 function TabNavigator() {
   const { colors } = useTheme();
+  const { user } = useAuth();
   useEffect(() => { syncTimeZone(); }, []);
   const conversations = useChatStore((s) => s.conversations);
   // Muted chats don't count towards the tab badge (same rule as the app-icon badge and the desktop tray)
@@ -74,6 +76,7 @@ function TabNavigator() {
             Status: focused ? 'ellipse' : 'ellipse-outline',
             Planner: focused ? 'calendar' : 'calendar-outline',
             Money: focused ? 'wallet' : 'wallet-outline',
+            Home: focused ? 'shield-checkmark' : 'shield-checkmark-outline',
             Calls: focused ? 'call' : 'call-outline',
             Settings: focused ? 'settings' : 'settings-outline',
           };
@@ -84,6 +87,8 @@ function TabNavigator() {
       <Tab.Screen name="Chats" component={ChatsScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
       <Tab.Screen name="Planner" component={PlannerScreen} />
       <Tab.Screen name="Money" component={MoneyScreen} />
+      {/* alarm, cameras, smart home: adults only (the server refuses children too) */}
+      {user && !user.isChild && <Tab.Screen name="Home" component={HomeScreen} />}
       <Tab.Screen name="Status" component={StatusScreen} />
       {FEATURES.calls && <Tab.Screen name="Calls" component={CallsScreen} />}
       <Tab.Screen name="Settings" component={SettingsScreen} />
