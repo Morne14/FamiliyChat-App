@@ -107,6 +107,20 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const pr = r.ok ? (bad || JSON.stringify(dz)) : r.error;
     ok(/No device called|zone|"status":"failed"/i.test(pr || ''), 'bypassing a light → refused (Approve fails, nothing sent)', pr);
 
+    console.log('History and alert settings');
+    j = await job(CHANEL, dmC); r = await run(j, 'home_history', { search: 'arm away' });
+    ok(r.ok && r.output.events.length >= 1 && r.output.events[0].by && /arm away/.test(r.output.events[0].what) && /[0-9]{2}:[0-9]{2}$/.test(r.output.events[0].at), 'history "arm away": who and when', JSON.stringify(r.output?.events?.[0]));
+    j = await job(CHANEL, dmC); r = await run(j, 'home_history', { day: 'today' });
+    ok(r.ok && r.output.events.length >= 1, 'history for "today"');
+    j = await job(CHANEL, dmC); r = await run(j, 'home_alerts', { photo: false, quiet: '23:00-07:00' });
+    ok(r.ok && r.output.photo === false && r.output.hub === true && r.output.quietStart === '23:00' && r.output.quietEnd === '07:00', 'alerts: pictures off + quiet 23:00–07:00, rest unchanged', JSON.stringify(r.output));
+    j = await job(CHANEL, dmC); r = await run(j, 'home_alerts', { quiet: 'off' });
+    ok(r.ok && r.output.quietStart === null && r.output.photo === false, 'quiet hours off, pictures stay off');
+    j = await job(CHANEL, dmC); r = await run(j, 'home_alerts', { quiet: 'tonight' });
+    ok(!r.ok && /23:00-07:00/.test(r.error || ''), 'unclear quiet hours → asks for 23:00-07:00', r.error);
+    await as(MORNE); const mine = await rpc('fc_home_alert_prefs()');
+    ok(mine.photo === true, 'Chanel’s change didn’t touch Morne’s settings');
+
     console.log('Scenes');
     await clearQ(); await as(CHANEL);
     await rpc(`fc_home_save_scene(null,'Goodnight','moon',$1::jsonb)`, [JSON.stringify([{ deviceId: D.alarm, action: 'arm_home' }, { deviceId: D.porch, action: 'turn_off' }])]);

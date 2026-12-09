@@ -19,6 +19,8 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
   const jobsFor = async (msg) => q(`select kind,status from familychat."JarvisJob" where "messageId"=$1`, [msg]);
 
   await c.query('begin');
+  // tests the 'not switched on' path, and never calls the real AI: brain off inside this rolled-back transaction
+  await c.query("update familychat.\"JarvisConfig\" set value=null where key='function_url'");
   try {
     console.log('Levels');
     const lv = await one(`select familychat.jarvis_level($1) m, familychat.jarvis_level($2) c, familychat.jarvis_level($3) k, familychat.jarvis_level('jarvis') j`, [MORNE, CHANEL, KAYLEE]);

@@ -7,7 +7,8 @@
 -- Jarvis, so the state of the house never shows up in a group chat (children read those).
 
 INSERT INTO familychat."JarvisPermission" (tool, "minLevel", "requiresConfirm") VALUES
-  ('home_status', 'adult', false), ('home_control', 'adult', false), ('home_arm', 'adult', true), ('home_run_scene', 'adult', true)
+  ('home_status', 'adult', false), ('home_control', 'adult', false), ('home_arm', 'adult', true), ('home_run_scene', 'adult', true),
+  ('home_history', 'adult', false), ('home_alerts', 'adult', false)
 ON CONFLICT (tool) DO UPDATE SET "minLevel" = EXCLUDED."minLevel", "requiresConfirm" = EXCLUDED."requiresConfirm";
 
 -- find a device by what the person called it ("porch", "the tree", "thermostat")
@@ -50,6 +51,31 @@ BEGIN
 
   IF p_tool = 'home_status' THEN
     RETURN familychat.jarvis_home_status() || jsonb_build_object('scenes', (SELECT coalesce(jsonb_agg(name ORDER BY "sortOrder"), '[]') FROM "HomeScene"));
+  END IF;
+
+  IF p_tool = 'home_history' THEN          -- "who disarmed last?", "what happened yesterday?"
+    RETURN (SELECT jsonb_build_object('events', coalesce(jsonb_agg(jsonb_build_object(
+                'at', to_char((e->>'at')::timestamptz AT TIME ZONE coalesce((SELECT "timeZone" FROM "User" WHERE id = auth.uid()::text), 'America/Toronto'), 'Dy DD Mon HH24:MI'),
+                'what', e->>'message', 'by', e->>'by')), '[]'))
+            FROM jsonb_array_elements((public.fc_home_history(NULL, nullif(p_input->>'group', ''), NULL, NULL,
+              CASE lower(coalesce(p_input->>'day', '')) WHEN '' THEN NULL WHEN 'today' THEN (now() AT TIME ZONE coalesce((SELECT "timeZone" FROM "User" WHERE id = auth.uid()::text), 'America/Toronto'))::date
+                WHEN 'yesterday' THEN (now() AT TIME ZONE coalesce((SELECT "timeZone" FROM "User" WHERE id = auth.uid()::text), 'America/Toronto'))::date - 1 ELSE (p_input->>'day')::date END,
+              nullif(p_input->>'search', ''), 15))->'events') e);
+  END IF;
+
+  IF p_tool = 'home_alerts' THEN           -- the asker's own alert choices; alarm/intrusion/PIN alerts can't be switched off
+    DECLARE cur jsonb := public.fc_home_alert_prefs(); v_q text := lower(btrim(coalesce(p_input->>'quiet', ''))); v_s text; v_e text;
+    BEGIN
+      v_s := cur->>'quietStart'; v_e := cur->>'quietEnd';
+      IF v_q IN ('off', 'none') THEN v_s := NULL; v_e := NULL;
+      ELSIF v_q <> '' THEN
+        IF v_q !~ '^[0-9]{1,2}:[0-9]{2} *- *[0-9]{1,2}:[0-9]{2}$' THEN RAISE EXCEPTION 'Give quiet hours as 23:00-07:00, or off'; END IF;
+        v_s := btrim(split_part(v_q, '-', 1)); v_e := btrim(split_part(v_q, '-', 2));
+      END IF;
+      PERFORM public.fc_home_set_alert_prefs(coalesce((p_input->>'photo')::boolean, (cur->>'photo')::boolean), coalesce((p_input->>'hub')::boolean, (cur->>'hub')::boolean),
+        coalesce((p_input->>'reminder')::boolean, (cur->>'reminder')::boolean), v_s, v_e);
+      RETURN public.fc_home_alert_prefs() || jsonb_build_object('note', 'Saved for you only. Alarm, door-opened-while-armed and PIN alerts always come through.');
+    END;
   END IF;
 
   IF p_tool = 'home_arm' THEN
