@@ -10,6 +10,7 @@
 //   EVL_HOST       Envisalink IP for the DSC alarm, e.g. 192.168.1.50 (see drivers/envisalink.js for
 //                  EVL_PASSWORD, EVL_ZONES like "1:Front door,2:Motion", EVL_PARTITION)
 //   TAPO_CAMERAS   Tapo cameras, e.g. "192.168.1.60=Driveway" + TAPO_USER / TAPO_PASS (see drivers/tapo.js)
+//   (ecobee)       pair once with  node tools/pair-homekit.js  (saved in homekit-pairings.json)
 //   HA_URL         optional Home Assistant, e.g. http://homeassistant.local:8123
 //   HA_TOKEN       a Home Assistant long-lived access token (Profile → Security)
 //   ALARM_CODE     a DSC user code, used to disarm (stays at home, never sent to FamilyChat)
@@ -36,8 +37,9 @@ if (SIM) drivers.push(require('./simulator').create({ port: Number(process.env.S
 else {
   if (process.env.EVL_HOST) drivers.push(require('./drivers/envisalink').create({ log }));    // DSC alarm, direct
   if (process.env.TAPO_CAMERAS) drivers.push(require('./drivers/tapo').create({ log }));     // Tapo cameras, direct RTSP
+  if (fs.existsSync(require('./drivers/homekit').DEFAULT_FILE)) drivers.push(require('./drivers/homekit').create({ log }));   // ecobee via HomeKit
   if (process.env.HA_URL) drivers.push(homeAssistant());                                        // optional, anything else
-  if (!drivers.length) { console.error('Nothing to connect: set EVL_HOST (Envisalink), TAPO_CAMERAS and/or HA_URL, or run with --simulate.'); process.exit(1); }
+  if (!drivers.length) { console.error('Nothing to connect: set EVL_HOST (Envisalink), TAPO_CAMERAS, pair a thermostat (tools/pair-homekit.js) and/or set HA_URL, or run with --simulate.'); process.exit(1); }
 }
 const owner = new Map();       // entityId -> driver that reported it
 const source = {
@@ -96,7 +98,7 @@ async function tick() {
 }
 
 async function loop() {
-  log(`bridge started (${SIM ? 'SIMULATED house' : [process.env.EVL_HOST && `Envisalink ${process.env.EVL_HOST}`, process.env.TAPO_CAMERAS && `Tapo ${process.env.TAPO_CAMERAS.split(',').length} camera(s)`, process.env.HA_URL && `Home Assistant ${process.env.HA_URL}`].filter(Boolean).join(' + ')})`);
+  log(`bridge started (${SIM ? 'SIMULATED house' : [process.env.EVL_HOST && `Envisalink ${process.env.EVL_HOST}`, process.env.TAPO_CAMERAS && `Tapo ${process.env.TAPO_CAMERAS.split(',').length} camera(s)`, fs.existsSync(require('./drivers/homekit').DEFAULT_FILE) && 'HomeKit thermostat', process.env.HA_URL && `Home Assistant ${process.env.HA_URL}`].filter(Boolean).join(' + ')})`);
   do {
     const t0 = Date.now();
     await tick();
