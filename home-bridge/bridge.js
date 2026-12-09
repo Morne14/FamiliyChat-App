@@ -27,11 +27,12 @@ loadDotEnv(path.join(__dirname, '.env'));
 const SIM = process.argv.includes('--simulate');
 const ONCE = process.argv.includes('--once');
 const FC_URL = process.env.FC_URL || 'https://pzbgpvihuqdhsoseiqko.supabase.co';
-const FC_ANON_KEY = process.env.FC_ANON_KEY;
+// FamilyChat's public (anon) key: the same one shipped inside the app, so not a secret. The hub token is.
+const FC_ANON_KEY = process.env.FC_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InB6YmdwdmlodXFkaHNvc2VpcWtvIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzY2MjYxODYsImV4cCI6MjA5MjIwMjE4Nn0.VuAQDj-dLnvTLGRtB-3gjLX2ZvTQVOaXGJe03rrHX7M';
 const TOKEN = process.env.FC_HUB_TOKEN;
 const INTERVAL_MS = 2000;
 
-if (!TOKEN || !FC_ANON_KEY) { console.error('Set FC_HUB_TOKEN and FC_ANON_KEY (see the top of bridge.js).'); process.exit(1); }
+if (!TOKEN) { console.error('No hub token yet: run  familychat-bridge setup'); process.exit(3); }
 
 // Each brand is a "driver" with states() / command() / snapshot(). The bridge merges them.
 const drivers = [];
@@ -42,7 +43,7 @@ else {
   if (fs.existsSync(require('./drivers/homekit').DEFAULT_FILE)) drivers.push(require('./drivers/homekit').create({ log }));   // ecobee via HomeKit
   if (fs.existsSync(path.join(__dirname, 'tuya-devices.json'))) drivers.push(require('./drivers/tuya').create({ log }));   // Smart Life, local
   if (process.env.HA_URL) drivers.push(homeAssistant());                                        // optional, anything else
-  if (!drivers.length) { console.error('Nothing to connect: set EVL_HOST (Envisalink), TAPO_CAMERAS, pair a thermostat (tools/pair-homekit.js), add tuya-devices.json and/or set HA_URL, or run with --simulate.'); process.exit(1); }
+  if (!drivers.length) { console.error('Nothing to connect: set EVL_HOST (Envisalink), TAPO_CAMERAS, pair a thermostat (tools/pair-homekit.js), add tuya-devices.json and/or set HA_URL, or run with --simulate.'); process.exit(3); }   // 3 = nothing set up yet: the service waits instead of restarting
 }
 const owner = new Map();       // entityId -> driver that reported it
 const source = {

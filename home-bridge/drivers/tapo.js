@@ -83,6 +83,8 @@ function create(opts = {}) {
       if (!c) throw new Error('unknown camera');
       if (!c.busy) {                       // two requests at once share one ffmpeg run
         c.busy = grabFitting(inputFor(c))
+          // ffmpeg's own wording is vague: if the camera's video port is closed, say it plainly
+          .catch(async (e) => { if (!opts.inputFor && !(await reachable(c.ip))) throw new Error('can’t reach the camera on the network (is it on, and is the IP right?)'); throw e; })
           .then((jpg) => { c.lastError = null; c.online = true; return jpg; })
           .catch((e) => { c.lastError = e.message; throw e; })
           .finally(() => { c.busy = null; });

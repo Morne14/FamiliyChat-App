@@ -57,8 +57,8 @@ function create(opts = {}) {
     switch (cmd) {
       case '505':                                   // login: 3 = asking for password, 1 = ok, 0 = wrong
         if (data === '3') sock.write(frame('005', password));
-        else if (data === '1') { st.loggedIn = true; retry = 0; log('logged in to Envisalink'); sock.write(frame('001')); }
-        else if (data === '0') { log('Envisalink refused the password (EVL_PASSWORD)'); st.loggedIn = false; sock.destroy(); }
+        else if (data === '1') { st.loggedIn = true; st.authFailed = false; retry = 0; log('logged in to Envisalink'); sock.write(frame('001')); }
+        else if (data === '0') { log('Envisalink refused the password (EVL_PASSWORD)'); st.loggedIn = false; st.authFailed = true; sock.destroy(); }
         break;
       case '500':                                   // command acknowledged
         if (pending && !pending.acked && data.startsWith(pending.cmd)) { const p2 = pending; clearTimeout(p2.timer); p2.acked = true; if (!p2.expect) done(); else p2.waitState(); }
