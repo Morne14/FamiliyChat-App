@@ -37,3 +37,6 @@ export const homeAlertPrefs = () => rpc('fc_home_alert_prefs');
 export const homeSetAlertPrefs = (p) => rpc('fc_home_set_alert_prefs', {
   p_photo: p.photo, p_hub: p.hub, p_reminder: p.reminder, p_quiet_start: p.quietStart || '', p_quiet_end: p.quietEnd || '',
 });
+export const homeHistory = (f = {}) => rpc('fc_home_history', {
+  p_before: f.before ?? null, p_group: f.group ?? null, p_device: f.device ?? null, p_user: f.user ?? null, p_day: f.day ?? null, p_search: f.search ?? null, p_limit: 50,
+});

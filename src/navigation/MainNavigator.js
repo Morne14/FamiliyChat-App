@@ -37,6 +37,7 @@ import JarvisScreen from '../screens/profile/JarvisScreen';
 import HomeScreen from '../screens/main/HomeScreen';
 import CyncTestScreen from '../screens/main/CyncTestScreen';
 import HomeAutomationScreen from '../screens/main/HomeAutomationScreen';
+import HomeHistoryScreen from '../screens/main/HomeHistoryScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import PlannerScreen from '../screens/main/PlannerScreen';
 import MoneyScreen from '../screens/main/MoneyScreen';
@@ -239,6 +240,7 @@ export default function MainNavigator() {
       <Stack.Screen name="Jarvis" component={JarvisScreen} />
       <Stack.Screen name="CyncTest" component={CyncTestScreen} />
       <Stack.Screen name="HomeAutomation" component={HomeAutomationScreen} />
+      <Stack.Screen name="HomeHistory" component={HomeHistoryScreen} />
       <Stack.Screen name="ArrangeChats" component={ArrangeChatsScreen} />
       <Stack.Screen name="EventEdit" component={EventEditScreen} />
       <Stack.Screen name="TaskList" component={TaskListScreen} />

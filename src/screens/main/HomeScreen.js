@@ -242,6 +242,7 @@ export default function HomeScreen({ navigation }) {
               {data.events.length > 8 && !showAllEvents && (
                 <TouchableOpacity onPress={() => setShowAllEvents(true)}><Text style={s.link}>Show more</Text></TouchableOpacity>
               )}
+              <TouchableOpacity onPress={() => navigation.navigate('HomeHistory')}><Text style={[s.link, { marginTop: 8 }]}>Full history & search →</Text></TouchableOpacity>
             </View>
           </>
         )}
