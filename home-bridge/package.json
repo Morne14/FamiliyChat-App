@@ -1,0 +1,10 @@
+{
+  "name": "familychat-home-bridge",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Connects Home Assistant (or a simulated house) to FamilyChat's Home tab. Outbound only.",
+  "main": "bridge.js",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node bridge.js", "simulate": "node bridge.js --simulate" },
+  "dependencies": { "jpeg-js": "0.4.4" }
+}

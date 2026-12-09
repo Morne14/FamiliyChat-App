@@ -297,7 +297,8 @@ BEGIN
     PERFORM net.http_post(url := v_url, body := coalesce(p_input->'payload', '{}'::jsonb), headers := '{"Content-Type":"application/json"}'::jsonb);
     v_out := jsonb_build_object('started', p_input->>'workflow');
   WHEN 'home_status' THEN
-    v_out := jsonb_build_object('status', 'not connected yet', 'todo', 'Connect the home security app webhook');
+    v_out := CASE WHEN to_regprocedure('familychat.jarvis_home_status()') IS NULL THEN jsonb_build_object('status', 'not connected yet')
+                  ELSE familychat.jarvis_home_status() END;
   ELSE
     RAISE EXCEPTION 'Unknown tool %', p_tool;
   END CASE;
