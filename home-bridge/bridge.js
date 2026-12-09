@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// FamilyChat home bridge. Runs at home next to Home Assistant (or alone with --simulate).
+// FamilyChat home bridge. Runs on a small always-on computer at home (or alone with --simulate).
+// Talks to each brand directly (drivers/); Home Assistant is optional.
 // Every 2 s it sends device states to FamilyChat and runs any commands the family queued in the app.
 // Only outbound HTTPS calls: nothing at home is opened to the internet.
 //
 // Settings (environment variables or a .env file next to this script):
 //   FC_HUB_TOKEN   the token shown once when you add the hub in the app (Home tab → Add hub)   [required]
 //   FC_URL, FC_ANON_KEY   FamilyChat's Supabase address + public key (defaults built in)
-//   HA_URL         Home Assistant, e.g. http://homeassistant.local:8123        [not needed with --simulate]
+//   EVL_HOST       Envisalink IP for the DSC alarm, e.g. 192.168.1.50 (see drivers/envisalink.js for
+//                  EVL_PASSWORD, EVL_ZONES like "1:Front door,2:Motion", EVL_PARTITION)
+//   HA_URL         optional Home Assistant, e.g. http://homeassistant.local:8123
 //   HA_TOKEN       a Home Assistant long-lived access token (Profile → Security)
-//   ALARM_CODE     the DSC user code Home Assistant needs to arm/disarm (stays at home, never sent to FamilyChat)
+//   ALARM_CODE     a DSC user code, used to disarm (stays at home, never sent to FamilyChat)
 //   INCLUDE        optional comma list of HA entity ids to show; default: every supported device
 //   ROOMS          optional JSON {"entity_id":"Room"} to group devices
 //   SIM_PORT       simulator control port (default 8124, localhost only)
@@ -26,7 +29,28 @@ const INTERVAL_MS = 2000;
 
 if (!TOKEN || !FC_ANON_KEY) { console.error('Set FC_HUB_TOKEN and FC_ANON_KEY (see the top of bridge.js).'); process.exit(1); }
 
-const source = SIM ? require('./simulator').create({ port: Number(process.env.SIM_PORT || 8124) }) : homeAssistant();
+// Each brand is a "driver" with states() / command() / snapshot(). The bridge merges them.
+const drivers = [];
+if (SIM) drivers.push(require('./simulator').create({ port: Number(process.env.SIM_PORT || 8124) }));
+else {
+  if (process.env.EVL_HOST) drivers.push(require('./drivers/envisalink').create({ log }));    // DSC alarm, direct
+  if (process.env.HA_URL) drivers.push(homeAssistant());                                        // optional, anything else
+  if (!drivers.length) { console.error('Nothing to connect: set EVL_HOST (Envisalink) and/or HA_URL, or run with --simulate.'); process.exit(1); }
+}
+const owner = new Map();       // entityId -> driver that reported it
+const source = {
+  async states() {
+    const out = [];
+    for (const d of drivers) {
+      try { for (const e of await d.states()) { owner.set(e.entityId, d); out.push(e); } }
+      catch (e) { log(`a driver failed to report: ${e.message}`); }
+    }
+    return out;
+  },
+  command(cmd) { const d = owner.get(cmd.entityId); if (!d) throw new Error('that device isn’t connected right now'); return d.command(cmd); },
+  snapshot(id) { const d = owner.get(id); if (!d?.snapshot) throw new Error('no camera driver for this device'); return d.snapshot(id); },
+  close() { drivers.forEach((d) => d.close?.()); },
+};
 
 async function rpc(fn, args) {
   const res = await fetch(`${FC_URL}/rest/v1/rpc/${fn}`, {
@@ -70,7 +94,7 @@ async function tick() {
 }
 
 async function loop() {
-  log(`bridge started (${SIM ? 'SIMULATED house' : `Home Assistant at ${process.env.HA_URL}`})`);
+  log(`bridge started (${SIM ? 'SIMULATED house' : [process.env.EVL_HOST && `Envisalink ${process.env.EVL_HOST}`, process.env.HA_URL && `Home Assistant ${process.env.HA_URL}`].filter(Boolean).join(' + ')})`);
   do {
     const t0 = Date.now();
     await tick();
