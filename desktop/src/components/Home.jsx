@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  homeOverview, homeCommand, homeCommandResult, homeRequestSnapshot, homeSnapshot, homeAutomations, homeRunScene,
+  homeOverview, homeCommand, homeCommandResult, homeRequestSnapshot, homeSnapshot, homeAutomations, homeRunScene, homeHistory,
 } from '../api/home.api';
 
 // Home panel for the desktop app: the same house as the phone's Home tab (adults only, enforced by the server).
@@ -28,6 +28,7 @@ export default function Home({ onClose }) {
   const [scenes, setScenes] = useState([]);
   const [pinFor, setPinFor] = useState(null);       // {device, action}
   const [notice, setNotice] = useState('');
+  const [history, setHistory] = useState(false);
   const fastUntil = useRef(0);
 
   const load = useCallback(async () => {
@@ -91,6 +92,7 @@ export default function Home({ onClose }) {
     </div>
   );
 
+  if (history) return shell(<History onBack={() => setHistory(false)} />);
   if (!data) return shell(<div className="empty" style={{ height: 200 }}>{err || 'Loading…'}</div>);
   const dev = data.devices;
   const hub = data.hubs.find((h) => h.online) || data.hubs[0];
@@ -209,7 +211,7 @@ Arm anyway and bypass ${open.length === 1 ? 'it' : 'them'}? A bypassed zone isn�
 
       {data.events.length > 0 && (
         <>
-          <div style={section}>Activity</div>
+          <div style={{ ...section, display: 'flex' }}><span style={{ flex: 1 }}>Activity</span><a href="#" onClick={(e) => { e.preventDefault(); setHistory(true); }} style={{ color: 'var(--accent)', textTransform: 'none' }}>Full history & search →</a></div>
           <div style={card}>
             {data.events.slice(0, 15).map((e) => (
               <div key={e.id} style={{ display: 'flex', gap: 10, padding: '5px 0', borderBottom: '1px solid var(--border)' }}>
@@ -278,5 +280,64 @@ function PinPrompt({ title, onCancel, onSubmit }) {
         </div>
       </div>
     </div>
+  );
+}
+
+// a year of activity, filtered and searchable
+const GROUPS = [['', 'All'], ['alarm', 'Alarm'], ['doors', 'Doors'], ['commands', 'Controls'], ['problems', 'Problems']];
+function History({ onBack }) {
+  const [f, setF] = useState({ group: '', user: '', day: '', search: '' });
+  const [rows, setRows] = useState(null);
+  const [next, setNext] = useState(null);
+  const [people, setPeople] = useState([]);
+  const [err, setErr] = useState('');
+  const req = useRef(0);
+  const load = useCallback(async (before = null) => {
+    const id = ++req.current;
+    try {
+      const r = await homeHistory({ before, group: f.group || null, user: f.user || null, day: f.day || null, search: f.search.trim() || null });
+      if (id !== req.current) return;
+      setRows((o) => (before ? [...(o || []), ...r.events] : r.events)); setNext(r.nextBefore); setPeople(r.people); setErr('');
+    } catch (e) { if (id === req.current) setErr(e.message || 'Could not load'); }
+  }, [f]);
+  useEffect(() => { const t = setTimeout(() => load(), f.search ? 350 : 0); return () => clearTimeout(t); }, [load, f.search]);
+  const input = { padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--panel-2)', color: 'var(--text)' };
+  let lastDay = null;
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '4px 0 10px', flexWrap: 'wrap' }}>
+        <button className="icon-btn" title="Back" onClick={onBack}>←</button>
+        <input autoFocus placeholder="Search, e.g. disarm, back door" value={f.search} onChange={(e) => setF({ ...f, search: e.target.value })} style={{ ...input, flex: 1, minWidth: 200 }} />
+        <select value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })} style={input}>
+          <option value="">Everyone</option>
+          {people.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </select>
+        <input type="date" value={f.day} onChange={(e) => setF({ ...f, day: e.target.value })} style={input} />
+        {f.day && <button className="info-btn small ghost" onClick={() => setF({ ...f, day: '' })}>Any day</button>}
+      </div>
+      <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+        {GROUPS.map(([g, label]) => <button key={label} style={pill(f.group === g)} onClick={() => setF({ ...f, group: g })}>{label}</button>)}
+      </div>
+      {rows === null ? <div className="empty" style={{ height: 160 }}>{err || 'Loading…'}</div>
+        : rows.length === 0 ? <div className="empty" style={{ height: 160 }}>Nothing matches.</div>
+        : (
+          <div style={card}>
+            {rows.map((e) => {
+              const d = new Date(e.at).toDateString();
+              const head = d !== lastDay ? (lastDay = d, <div style={{ ...section, margin: '12px 0 4px' }}>{new Date(e.at).toLocaleDateString([], { weekday: 'long', month: 'short', day: 'numeric' })}</div>) : null;
+              return (
+                <React.Fragment key={e.id}>
+                  {head}
+                  <div style={{ display: 'flex', gap: 10, padding: '5px 0', borderBottom: '1px solid var(--border)' }}>
+                    <span style={{ flex: 1, color: e.kind === 'error' || e.kind === 'security' ? 'var(--danger)' : 'inherit' }}>{e.message}{e.by ? <span style={{ color: 'var(--text-dim)' }}> · {e.by.split(' ')[0]}</span> : ''}</span>
+                    <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>{new Date(e.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
+                  </div>
+                </React.Fragment>
+              );
+            })}
+            {next && <button className="info-btn small ghost" style={{ marginTop: 10 }} onClick={() => load(next)}>Load older</button>}
+          </div>
+        )}
+    </>
   );
 }
