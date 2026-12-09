@@ -102,6 +102,13 @@ export default function Home({ onClose }) {
   const climates = dev.filter((d) => d.kind === 'climate');
   const toggles = dev.filter((d) => ['light', 'switch', 'lock'].includes(d.kind));
   const rooms = [...new Set(toggles.map((d) => d.room || 'Other'))];
+  const arm = (mode) => {
+    const open = zones.filter((z) => z.state.open && !z.state.unavailable);
+    if (!open.length) return send(alarm, mode);
+    if (window.confirm(`${open.map((z) => z.name).join(', ')} ${open.length === 1 ? 'is' : 'are'} open.
+
+Arm anyway and bypass ${open.length === 1 ? 'it' : 'them'}? A bypassed zone isn’t watched until the next disarm.`)) send(alarm, mode, { bypass: open.map((z) => z.id) });
+  };
   const needPin = (device, action) => (data.pinLockedUntil ? say('PIN locked for a few minutes after wrong tries.') : data.hasPin ? setPinFor({ device, action }) : say('Set your security PIN in the Home tab on your phone first.'));
 
   return shell(
@@ -121,8 +128,8 @@ export default function Home({ onClose }) {
             {armed
               ? <button style={pill(true)} disabled={offline} onClick={() => needPin(alarm, 'disarm')}>Disarm…</button>
               : <>
-                  <button style={pill(false)} disabled={offline} onClick={() => send(alarm, 'arm_home')}>Arm stay</button>
-                  <button style={pill(true)} disabled={offline} onClick={() => send(alarm, 'arm_away')}>Arm away</button>
+                  <button style={pill(false)} disabled={offline} onClick={() => arm('arm_home')}>Arm stay</button>
+                  <button style={pill(true)} disabled={offline} onClick={() => arm('arm_away')}>Arm away</button>
                 </>}
           </div>
         );
@@ -145,7 +152,7 @@ export default function Home({ onClose }) {
               <div key={z.id} style={{ ...card, marginBottom: 0, padding: 10, border: `1px solid ${z.state.open ? 'var(--danger)' : 'transparent'}`, display: 'flex', gap: 6 }}>
                 <span>{z.state.unavailable ? '❔' : z.state.open ? '🔴' : '🟢'}</span>
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={z.name}>{z.name}</span>
-                <b style={{ fontSize: 12, color: z.state.open ? 'var(--danger)' : 'var(--text-dim)' }}>{z.state.open ? 'Open' : 'OK'}</b>
+                <b style={{ fontSize: 12, color: z.state.open ? 'var(--danger)' : 'var(--text-dim)' }}>{z.state.bypassed ? 'Bypassed' : z.state.open ? 'Open' : 'OK'}</b>
               </div>
             ))}
           </div>

@@ -59,6 +59,20 @@ const rejects = async (p) => { try { await p; return null; } catch (e) { return 
   ok('motion while armed stay does not trigger (interior bypassed)', d._state.alarm === 'armed_home');
   f.close(2);
   await d.command({ kind: 'alarm', action: 'disarm' });
+  // zone bypass: arm with the garage left open on purpose
+  if (d._state.alarm !== 'disarmed') { await d.command({ kind: 'alarm', action: 'disarm' }); await until(() => d._state.alarm === 'disarmed'); }
+  f.open(1); await until(() => d._state.zones[1].open);
+  ok('bypass: arming with zone 1 open and bypassed is accepted', (await rejects(d.command({ kind: 'alarm', action: 'arm_away', params: { bypass: [1] } }))) === null);
+  ok('bypass: the panel got the keys *101#', f.panel.keys.includes('*101#'), f.panel.keys);
+  ok('bypass: armed away', await until(() => d._state.alarm === 'armed_away'));
+  s = await d.states();
+  ok('bypass: the zone is reported as bypassed', s.find((x) => x.attrs?.zone === 1).state.bypassed === true && s.find((x) => x.attrs?.zone === 6).state.bypassed === false);
+  f.close(1); f.open(1); await sleep(300);
+  ok('bypass: opening the bypassed zone does not set the alarm off', d._state.alarm === 'armed_away');
+  await d.command({ kind: 'alarm', action: 'disarm' }); await until(() => d._state.alarm === 'disarmed');
+  ok('bypass: cleared on disarm', (await d.states()).find((x) => x.attrs?.zone === 1).state.bypassed === false && f.panel.bypassed.size === 0);
+  ok('bypass: without a bypass, the open zone blocks arming again', /isn’t ready/.test(await rejects(d.command({ kind: 'alarm', action: 'arm_away' })) || ''));
+  f.close(1); await until(() => !d._state.zones[1].open);
   d.close(); await sleep(300);
 
   // wrong DSC code: the panel silently ignores it

@@ -10,6 +10,7 @@
 //   ALARM_CODE     a DSC user code, used to disarm (and to arm if the panel asks for a code)
 //   EVL_ZONES      zone names, e.g. "1:Front / garage door,2:Motion,3:Washroom window"
 //   EVL_PARTITION  partition number (default 1)
+//   EVL_BYPASS_CODE 1 if your panel needs a code to bypass zones (DSC option "code required for bypass")
 const net = require('net');
 
 const checksum = (s) => ([...s].reduce((n, ch) => n + ch.charCodeAt(0), 0) & 0xff).toString(16).toUpperCase().padStart(2, '0');
@@ -30,6 +31,8 @@ function create(opts = {}) {
   const password = opts.password || process.env.EVL_PASSWORD || 'user';
   const code = opts.code || process.env.ALARM_CODE || '';
   const part = String(opts.partition || process.env.EVL_PARTITION || 1);
+  const bypassNeedsCode = (opts.bypassNeedsCode ?? process.env.EVL_BYPASS_CODE) === '1' || opts.bypassNeedsCode === true;   // panel option "code required for bypass"
+  let bypassed = new Set();
   const log = opts.log || (() => {});
   const names = {};
   String(opts.zones || process.env.EVL_ZONES || '').split(',').forEach((p) => { const [n, ...r] = p.split(':'); if (n && r.length) names[Number(n)] = r.join(':').trim(); });
@@ -145,13 +148,20 @@ function create(opts = {}) {
           state: { state: st.alarm, ready: st.ready, trouble: st.trouble, lastOpened: st.lastOpened ? (names[st.lastOpened] || `Zone ${st.lastOpened}`) : null } },
         ...Object.entries(st.zones).map(([n, z]) => ({
           entityId: `binary_sensor.dsc_zone_${n}`, kind: 'zone', name: names[n] || `Zone ${n}`, sortOrder: Number(n),
-          state: { open: z.open, alarm: z.alarm }, attrs: { zone: Number(n) },
+          state: { open: z.open, alarm: z.alarm, bypassed: st.alarm !== 'disarmed' && bypassed.has(Number(n)) }, attrs: { zone: Number(n) },
         })),
       ];
     },
     owns: (entityId) => entityId === ALARM_ID || entityId.startsWith('binary_sensor.dsc_zone_'),
-    async command({ kind, action }) {
+    async command({ kind, action, params = {} }) {
       if (kind !== 'alarm') throw new Error(`the alarm can't ${action}`);
+      if ((action === 'arm_away' || action === 'arm_home') && Array.isArray(params.bypass) && params.bypass.length) {
+        // DSC keypad: *1 [code if the panel needs one] zz zz … #   (the panel clears bypasses itself on the next disarm)
+        const zz = params.bypass.map((n) => String(n).padStart(2, '0')).join('');
+        await send('071', part + '*1' + (bypassNeedsCode ? code : '') + zz + '#');
+        bypassed = new Set(params.bypass.map(Number));
+        await new Promise((r) => setTimeout(r, 1500));          // let the panel finish the keypad sequence
+      } else if (action !== 'disarm') bypassed = new Set();
       if (action === 'arm_away') return send('030', part, { expect: { want: (s) => ['arming', 'armed_away'].includes(s), fail: 'the panel didn’t start arming (is a zone open?)' } });
       if (action === 'arm_home') return send('031', part, { expect: { want: (s) => ['arming', 'armed_home'].includes(s), fail: 'the panel didn’t start arming (is a zone open?)' } });
       if (action === 'disarm') {

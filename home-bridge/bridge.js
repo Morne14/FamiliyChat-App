@@ -158,6 +158,7 @@ function homeAssistant() {
       const code = process.env.ALARM_CODE;
       const call = (domain, service, data = {}) => ha(`/api/services/${domain}/${service}`, { entity_id: entityId, ...data });
       if (kind === 'alarm') {
+        if (params && Array.isArray(params.bypass) && params.bypass.length) throw new Error('bypassing zones isn’t possible through Home Assistant; connect the Envisalink directly (EVL_HOST)');
         const svc = { arm_home: 'alarm_arm_home', arm_away: 'alarm_arm_away', disarm: 'alarm_disarm' }[action];
         return call('alarm_control_panel', svc, code ? { code } : {});
       }

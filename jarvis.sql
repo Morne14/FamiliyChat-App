@@ -492,7 +492,7 @@ BEGIN
     UPDATE "JarvisAction" SET status = 'done', output = v_out, "decidedAt" = now() WHERE id = a.id;
     v_text := CASE a.tool WHEN 'create_event' THEN 'Done: "' || (a.input->>'title') || '" is in the calendar.'
                           WHEN 'run_n8n_workflow' THEN 'Done: started ' || (a.input->>'workflow') || '.'
-                          WHEN 'home_arm' THEN 'Sent: arming the alarm (' || CASE a.input->>'action' WHEN 'arm_away' THEN 'away' ELSE 'stay' END || '). If a door is open it won''t arm; the Home tab will say.'
+                          WHEN 'home_arm' THEN 'Sent: arming the alarm (' || CASE a.input->>'action' WHEN 'arm_away' THEN 'away' ELSE 'stay' END || ')' || CASE WHEN jsonb_array_length(coalesce(a.input->'bypass', '[]')) > 0 THEN ', bypassing ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(a.input->'bypass') x) ELSE '' END || '. If a door is open it won''t arm; the Home tab will say.'
                           WHEN 'home_run_scene' THEN 'Sent: scene "' || coalesce(v_out->>'scene', a.input->>'scene') || '"' ||
                             CASE WHEN jsonb_array_length(coalesce(v_out->'skipped', '[]')) > 0 THEN ' (skipped: ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(v_out->'skipped') x) || ')' ELSE '' END || '.'
                           ELSE 'Done.' END;

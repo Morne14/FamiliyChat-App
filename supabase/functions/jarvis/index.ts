@@ -38,8 +38,8 @@ const SCHEMAS: Record<string, { description: string; input_schema: Record<string
     input_schema: { type: "object", properties: {} } },
   home_control: { description: "Switch a light or plug on/off (optional brightness 1-100), set the thermostat (set_temperature with target in °C, or set_mode heat/cool/auto/off), or lock a door. 'device' is the name as the person said it. Runs straight away. Cannot disarm or unlock: tell the person to use the Home tab with their PIN.",
     input_schema: { type: "object", properties: { device: { type: "string" }, action: { type: "string", enum: ["turn_on", "turn_off", "set_temperature", "set_mode", "lock"] }, brightness: { type: "integer" }, target: { type: "number" }, mode: { type: "string", enum: ["heat", "cool", "auto", "off"] } }, required: ["action"] } },
-  home_arm: { description: "Arm the alarm: arm_home (stay, people inside) or arm_away. The person must tap Approve. Disarming is never possible through you.",
-    input_schema: { type: "object", properties: { action: { type: "string", enum: ["arm_home", "arm_away"] } }, required: ["action"] } },
+  home_arm: { description: "Arm the alarm: arm_home (stay, people inside) or arm_away. The person must tap Approve. Disarming is never possible through you. If a door or window is open and the person wants to arm anyway, list it in bypass (zone names from home_status); a bypassed zone isn't watched until the next disarm, so only bypass what they asked for.",
+    input_schema: { type: "object", properties: { action: { type: "string", enum: ["arm_home", "arm_away"] }, bypass: { type: "array", items: { type: "string" }, description: "zones to leave unwatched, e.g. Garage door" } }, required: ["action"] } },
   home_run_scene: { description: "Run one of the family's home scenes by name (e.g. Goodnight, Away). The person must tap Approve.",
     input_schema: { type: "object", properties: { scene: { type: "string" } }, required: ["scene"] } },
 };

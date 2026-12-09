@@ -13,16 +13,16 @@ function create({ port = 8124 } = {}) {
   const zones = ['Front / garage door', 'Motion', 'Washroom window', 'Stairs', 'Kitchen window', 'Back door', 'Family room window', 'Basement']
     .map((name, i) => ({ n: i + 1, name, open: false }));
   const house = {
-    alarm: 'disarmed', timer: null,
+    alarm: 'disarmed', timer: null, bypassed: new Set(),
     climate: { current: 20.5, target: 21, mode: 'heat', humidity: 41 },
     lights: { 'light.kitchen': { name: 'Kitchen lights', room: 'Kitchen', on: true, brightness: 80 },
               'light.living_room': { name: 'Living room lamp', room: 'Living room', on: false, brightness: 60 },
               'light.porch': { name: 'Porch light', room: 'Outside', on: false, brightness: 100 } },
     switches: { 'switch.christmas_tree': { name: 'Christmas tree', room: 'Living room', on: false } },
   };
-  const setAlarm = (s) => { house.alarm = s; clearTimeout(house.timer); };
+  const setAlarm = (s) => { house.alarm = s; clearTimeout(house.timer); if (s === 'disarmed') house.bypassed.clear(); };
   const zoneChanged = (z) => {
-    if (!z.open) return;
+    if (!z.open || house.bypassed.has(z.n)) return;
     const armed = house.alarm === 'armed_away' || (house.alarm === 'armed_home' && z.name !== 'Motion' && z.name !== 'Stairs');
     if (armed) { house.alarm = 'pending'; house.timer = setTimeout(() => { house.alarm = 'triggered'; }, ENTRY_DELAY_MS); }
   };
@@ -43,7 +43,7 @@ function create({ port = 8124 } = {}) {
     async states() {
       return [
         { entityId: 'alarm_control_panel.dsc', kind: 'alarm', name: 'House alarm', sortOrder: 0, state: { state: house.alarm } },
-        ...zones.map((z) => ({ entityId: `binary_sensor.zone_${z.n}`, kind: 'zone', name: z.name, sortOrder: z.n, state: { open: z.open }, attrs: { zone: z.n } })),
+        ...zones.map((z) => ({ entityId: `binary_sensor.zone_${z.n}`, kind: 'zone', name: z.name, sortOrder: z.n, state: { open: z.open, bypassed: house.bypassed.has(z.n) }, attrs: { zone: z.n } })),
         { entityId: 'camera.tapo_driveway', kind: 'camera', name: 'Driveway (Tapo)', room: 'Outside', state: {} },
         { entityId: 'climate.ecobee', kind: 'climate', name: 'Thermostat', room: 'Hallway', state: { ...house.climate, action: house.climate.mode === 'off' ? 'idle' : house.climate.mode === 'cool' ? 'cooling' : 'heating' } },
         ...Object.entries(house.lights).map(([id, l]) => ({ entityId: id, kind: 'light', name: l.name, room: l.room, state: { on: l.on, brightness: l.on ? l.brightness : null } })),
@@ -53,8 +53,9 @@ function create({ port = 8124 } = {}) {
     async command({ entityId, kind, action, params }) {
       if (kind === 'alarm') {
         if (action === 'disarm') return setAlarm('disarmed');
-        const open = zones.filter((z) => z.open && !(action === 'arm_home' && (z.name === 'Motion' || z.name === 'Stairs')));
-        if (open.length) throw new Error(`can't arm: ${open.map((z) => z.name).join(', ')} open`);
+        house.bypassed = new Set((params && params.bypass) || []);
+        const open = zones.filter((z) => z.open && !house.bypassed.has(z.n) && !(action === 'arm_home' && (z.name === 'Motion' || z.name === 'Stairs')));
+        if (open.length) { house.bypassed.clear(); throw new Error(`can't arm: ${open.map((z) => z.name).join(', ')} open`); }
         setAlarm('arming');
         house.timer = setTimeout(() => { house.alarm = action === 'arm_home' ? 'armed_home' : 'armed_away'; }, EXIT_DELAY_MS);
         return;

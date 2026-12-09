@@ -4,10 +4,10 @@ const net = require('net');
 const { frame, parse } = require('../drivers/envisalink');
 
 function create({ port = 4025, password = 'user', code = '1234', exitDelayMs = 1500, entryDelayMs = 1500, log = () => {} } = {}) {
-  const panel = { alarm: 'disarmed', zones: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, false])), client: null, timers: [] };
+  const panel = { alarm: 'disarmed', zones: Object.fromEntries(Array.from({ length: 8 }, (_, i) => [i + 1, false])), client: null, timers: [], bypassed: new Set(), keys: [] };
   const say = (cmd, data = '') => panel.client?.write(frame(cmd, data));
   const later = (ms, fn) => panel.timers.push(setTimeout(fn, ms));
-  const anyOpen = () => Object.values(panel.zones).some(Boolean);
+  const anyOpen = () => Object.entries(panel.zones).some(([z, o]) => o && !panel.bypassed.has(Number(z)));
   const readyMsg = () => say(anyOpen() ? '651' : '650', '1');
 
   const server = net.createServer((c) => {
@@ -36,9 +36,14 @@ function create({ port = 4025, password = 'user', code = '1234', exitDelayMs = 1
           const mode = m.cmd === '031' ? 'armed_home' : 'armed_away';
           later(exitDelayMs, () => { if (panel.alarm === 'arming') { panel.alarm = mode; say('652', mode === 'armed_home' ? '11' : '10'); } });
         }
+        if (m.cmd === '071') {                                    // keypad keys: *1 zz zz … # bypasses zones (only while disarmed)
+          panel.keys.push(m.data.slice(1));
+          const k = /^\*1(\d*)#$/.exec(m.data.slice(1));
+          if (k && panel.alarm === 'disarmed') { for (let i = 0; i + 1 < k[1].length; i += 2) panel.bypassed.add(Number(k[1].slice(i, i + 2))); readyMsg(); }
+        }
         if (m.cmd === '040') {
           if (m.data.slice(1, 1 + code.length) !== code) { log('wrong code'); continue; }     // real panel: just beeps, no state change
-          panel.alarm = 'disarmed'; say('655', '1'); readyMsg();
+          panel.alarm = 'disarmed'; panel.bypassed.clear(); say('655', '1'); readyMsg();
         }
       }
     });
@@ -51,7 +56,7 @@ function create({ port = 4025, password = 'user', code = '1234', exitDelayMs = 1
     open(z) {
       panel.zones[z] = true; say('609', String(z).padStart(3, '0'));
       if (panel.alarm === 'disarmed') readyMsg();
-      if (panel.alarm === 'armed_away' || (panel.alarm === 'armed_home' && z !== 2)) {   // zone 2 = interior motion, bypassed in stay
+      if (!panel.bypassed.has(z) && (panel.alarm === 'armed_away' || (panel.alarm === 'armed_home' && z !== 2))) {   // zone 2 = interior motion, bypassed in stay
         panel.alarm = 'pending'; say('657', '1');
         later(entryDelayMs, () => { if (panel.alarm === 'pending') { panel.alarm = 'triggered'; say('654', '1'); say('601', `1${String(z).padStart(3, '0')}`); } });
       }

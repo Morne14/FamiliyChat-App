@@ -310,7 +310,7 @@ END $$;
 CREATE OR REPLACE FUNCTION public.fc_home_command(p_device text, p_action text, p_params jsonb DEFAULT '{}', p_pin text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public', 'auth', 'extensions' AS $$
 DECLARE v_me text := familychat.home_require_adult(); d "HomeDevice"; h "HomeHub"; v_ok boolean; v_id text; v_params jsonb := coalesce(p_params, '{}');
-  v_allowed text[]; v_t numeric;
+  v_allowed text[]; v_t numeric; v_bypass jsonb := '[]'; v_bypass_names text;
 BEGIN
   SELECT * INTO d FROM "HomeDevice" WHERE id = p_device AND NOT hidden;
   IF NOT FOUND THEN RAISE EXCEPTION 'Device not found'; END IF;
@@ -330,6 +330,15 @@ BEGIN
   ELSIF p_action = 'set_mode' THEN
     IF NOT (v_params->>'mode') = ANY (ARRAY['heat', 'cool', 'auto', 'off']) THEN RAISE EXCEPTION 'Mode must be heat, cool, auto or off'; END IF;
     v_params := jsonb_build_object('mode', v_params->>'mode');
+  ELSIF p_action IN ('arm_home', 'arm_away') AND jsonb_typeof(v_params->'bypass') = 'array' AND jsonb_array_length(v_params->'bypass') > 0 THEN
+    -- bypass = zone device ids of THIS house; the hub gets the panel's zone numbers. Cleared by the panel on the next disarm.
+    IF EXISTS (SELECT 1 FROM jsonb_array_elements_text(v_params->'bypass') b(id)
+               WHERE NOT EXISTS (SELECT 1 FROM "HomeDevice" z WHERE z.id = b.id AND z."hubId" = d."hubId" AND z.kind = 'zone' AND (z.attrs->>'zone') IS NOT NULL)) THEN
+      RAISE EXCEPTION 'You can only bypass this house''s doors, windows and motion sensors';
+    END IF;
+    SELECT jsonb_agg(DISTINCT (z.attrs->>'zone')::int), string_agg(DISTINCT z.name, ', ') INTO v_bypass, v_bypass_names
+      FROM "HomeDevice" z WHERE z.id IN (SELECT jsonb_array_elements_text(v_params->'bypass'));
+    v_params := jsonb_build_object('bypass', v_bypass, 'bypassNames', v_bypass_names);
   ELSIF p_action = 'turn_on' AND v_params ? 'brightness' THEN
     v_params := jsonb_build_object('brightness', greatest(1, least(100, (v_params->>'brightness')::int)));
   ELSE
@@ -349,7 +358,8 @@ BEGIN
   INSERT INTO "HomeCommand" ("deviceId", "userId", action, params) VALUES (d.id, v_me, p_action, v_params) RETURNING id INTO v_id;
   INSERT INTO "HomeEvent" ("hubId", "deviceId", "userId", kind, message)
   VALUES (d."hubId", d.id, v_me, 'command', d.name || ': ' || replace(p_action, '_', ' ') ||
-          CASE WHEN p_action = 'set_temperature' THEN ' ' || (v_params->>'target') || '°' WHEN p_action = 'set_mode' THEN ' ' || (v_params->>'mode') ELSE '' END);
+          CASE WHEN p_action = 'set_temperature' THEN ' ' || (v_params->>'target') || '°' WHEN p_action = 'set_mode' THEN ' ' || (v_params->>'mode')
+               WHEN v_bypass_names IS NOT NULL THEN ' (bypassing ' || v_bypass_names || ')' ELSE '' END);
   RETURN jsonb_build_object('id', v_id, 'status', 'queued');
 END $$;
 
@@ -433,7 +443,7 @@ BEGIN
     ELSIF d.kind = 'zone' AND (old.state->>'open') IS DISTINCT FROM (d.state->>'open') THEN
       INSERT INTO "HomeEvent" ("hubId", "deviceId", kind, message)
       VALUES (h.id, d.id, 'zone', d.name || CASE WHEN (d.state->>'open')::boolean THEN ' opened' ELSE ' closed' END);
-      IF (d.state->>'open')::boolean AND v_alarm->>'state' IN ('armed_away', 'armed_home') THEN
+      IF (d.state->>'open')::boolean AND v_alarm->>'state' IN ('armed_away', 'armed_home') AND NOT coalesce((d.state->>'bypassed')::boolean, false) THEN
         PERFORM familychat.home_alert('⚠️ ' || d.name || ' opened while the alarm is ' || lower(familychat.home_alarm_label(v_alarm->>'state')) || '.', 'intrusion');
         PERFORM familychat.home_alert_cameras(h.id, d.name || ' opened');
       END IF;

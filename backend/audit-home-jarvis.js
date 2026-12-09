@@ -24,7 +24,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await as(MORNE); const hub = await rpc(`fc_home_create_hub($1)`, ['Jarvis test house']);
     await anon(); await rpc(`fc_home_bridge_sync($1,$2::jsonb)`, [hub.token, JSON.stringify([
       { entityId: 'alarm', kind: 'alarm', name: 'DSC alarm', state: { state: 'disarmed' } },
-      { entityId: 'back', kind: 'zone', name: 'Back door', state: { open: true } },
+      { entityId: 'back', kind: 'zone', name: 'Back door', state: { open: true }, attrs: { zone: 6 } },
       { entityId: 'porch', kind: 'light', name: 'Porch light', room: 'Outside', state: { on: false } },
       { entityId: 'kitchen', kind: 'light', name: 'Kitchen light', room: 'Kitchen', state: { on: true, brightness: 80 } },
       { entityId: 'kitchen2', kind: 'light', name: 'Kitchen island', room: 'Kitchen', state: { on: false } },
@@ -93,6 +93,19 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     qd = await queued(hub.id);
     ok(dec.status === 'done' && qd.length === 1 && qd[0].action === 'arm_away' && qd[0].userId === CHANEL, 'after Approve: alarm arm-away sent as Chanel');
     await svc(); ok(/Sent: arming the alarm \(away\)/.test((await one(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' order by "createdAt" desc limit 1`, [dmC])).content), 'Jarvis confirms "Sent: arming the alarm (away)"');
+
+    console.log('Arm with a bypass');
+    await clearQ();
+    j = await job(CHANEL, dmC); r = await run(j, 'home_arm', { action: 'arm_away', bypass: ['back door'] });
+    ok(r.ok && r.pending, 'arm away bypassing "back door" waits for Approve');
+    await as(CHANEL); await rpc(`fc_jarvis_decide($1,true)`, [r.action_id]);
+    qd = await queued(hub.id);
+    ok(qd.length === 1 && JSON.stringify(qd[0].params.bypass) === '[6]', 'after Approve: sent with panel zone 6 bypassed', JSON.stringify(qd[0]?.params));
+    await svc(); ok(/arming the alarm \(away\), bypassing back door/.test((await one(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' order by "createdAt" desc limit 1`, [dmC])).content), 'Jarvis says "…(away), bypassing back door"', (await one(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' order by "createdAt" desc limit 1`, [dmC])).content);
+    j = await job(CHANEL, dmC); r = await run(j, 'home_arm', { action: 'arm_away', bypass: ['porch light'] });
+    await as(CHANEL); bad = null; let dz = null; await c.query('savepoint s'); try { dz = await rpc(`fc_jarvis_decide($1,true)`, [r.action_id]); } catch (e) { bad = e.message; } await c.query('rollback to savepoint s');
+    const pr = r.ok ? (bad || JSON.stringify(dz)) : r.error;
+    ok(/No device called|zone|"status":"failed"/i.test(pr || ''), 'bypassing a light → refused (Approve fails, nothing sent)', pr);
 
     console.log('Scenes');
     await clearQ(); await as(CHANEL);

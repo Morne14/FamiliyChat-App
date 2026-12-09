@@ -57,6 +57,10 @@ BEGIN
     IF v_act NOT IN ('arm_home', 'arm_away') THEN RAISE EXCEPTION 'Say arm_home (stay) or arm_away'; END IF;
     SELECT * INTO d FROM "HomeDevice" WHERE kind = 'alarm' AND NOT hidden LIMIT 1;
     IF NOT FOUND THEN RAISE EXCEPTION 'There is no alarm connected yet'; END IF;
+    IF jsonb_typeof(p_input->'bypass') = 'array' AND jsonb_array_length(p_input->'bypass') > 0 THEN   -- zone names, e.g. ["garage"]
+      SELECT jsonb_build_object('bypass', jsonb_agg((familychat.jarvis_home_find(z, ARRAY['zone'])).id)) INTO v_params
+        FROM jsonb_array_elements_text(p_input->'bypass') z;
+    END IF;
   ELSIF p_tool = 'home_run_scene' THEN
     SELECT * INTO sc FROM "HomeScene" WHERE lower(name) = lower(btrim(coalesce(p_input->>'scene', ''))) OR id = p_input->>'scene' LIMIT 1;
     IF NOT FOUND THEN
