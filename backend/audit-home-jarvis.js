@@ -51,6 +51,8 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     r = await run(j, 'home_control', { device: 'porch', action: 'turn_on' });
     let qd = await queued(hub.id);
     ok(r.ok && r.output.device === 'Porch light' && qd.at(-1)?.name === 'Porch light' && qd.at(-1).action === 'turn_on' && qd.at(-1).userId === CHANEL, '"turn on the porch light" → porch light on, as Chanel');
+    r = await run(j, 'home_control', { device: 'porch lights', action: 'turn_on' });
+    ok(r.ok && r.output.device === 'Porch light', '"porch lights" (plural) finds the Porch light (bug found in the live test)', r.error);
     r = await run(j, 'home_control', { device: 'the Christmas tree', action: 'turn_on' });
     ok(r.ok && r.output.device === 'Christmas tree', '"the Christmas tree" is understood');
     r = await run(j, 'home_control', { device: 'kitchen', action: 'turn_off' });

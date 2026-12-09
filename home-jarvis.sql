@@ -22,10 +22,10 @@ BEGIN
   SELECT count(*) INTO v_n FROM "HomeDevice" WHERE NOT hidden AND kind = ANY (p_kinds) AND v_q <> '' AND (lower(name) LIKE '%' || v_q || '%' OR lower(coalesce(room, '') || ' ' || name) LIKE '%' || v_q || '%');
   IF v_n = 0 AND v_q <> '' THEN
     SELECT count(*) INTO v_n FROM "HomeDevice" WHERE NOT hidden AND kind = ANY (p_kinds)
-      AND NOT EXISTS (SELECT 1 FROM unnest(string_to_array(v_q, ' ')) w WHERE w <> '' AND lower(coalesce(room, '') || ' ' || name) NOT LIKE '%' || w || '%');
+      AND NOT EXISTS (SELECT 1 FROM unnest(string_to_array(v_q, ' ')) w WHERE w <> '' AND lower(coalesce(room, '') || ' ' || name) NOT LIKE '%' || w || '%' AND lower(coalesce(room, '') || ' ' || name) NOT LIKE '%' || regexp_replace(w, '(e?s)$', '') || '%');
     IF v_n = 1 THEN
       SELECT * INTO d FROM "HomeDevice" WHERE NOT hidden AND kind = ANY (p_kinds)
-        AND NOT EXISTS (SELECT 1 FROM unnest(string_to_array(v_q, ' ')) w WHERE w <> '' AND lower(coalesce(room, '') || ' ' || name) NOT LIKE '%' || w || '%');
+        AND NOT EXISTS (SELECT 1 FROM unnest(string_to_array(v_q, ' ')) w WHERE w <> '' AND lower(coalesce(room, '') || ' ' || name) NOT LIKE '%' || w || '%' AND lower(coalesce(room, '') || ' ' || name) NOT LIKE '%' || regexp_replace(w, '(e?s)$', '') || '%');
       RETURN d;
     END IF;
   ELSIF v_n = 1 THEN
