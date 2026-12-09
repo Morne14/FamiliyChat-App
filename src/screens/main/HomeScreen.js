@@ -157,7 +157,16 @@ export default function HomeScreen({ navigation }) {
         )}
 
         {alarm && <AlarmCard s={s} colors={colors} alarm={alarm} zones={zones}
-          onArm={(mode) => send(alarm, mode)}
+          onArm={(mode) => {
+            const open = zones.filter((z) => z.state.open && !z.state.unavailable);
+            if (!open.length) return send(alarm, mode);
+            const names = open.map((z) => z.name).join(', ');
+            Alert.alert(`${names} ${open.length === 1 ? 'is' : 'are'} open`,
+              `Arm anyway and bypass ${open.length === 1 ? 'it' : 'them'}? A bypassed zone isn’t watched until the next disarm.`, [
+                { text: 'Cancel', style: 'cancel' },
+                { text: 'Bypass & arm', onPress: () => send(alarm, mode, { bypass: open.map((z) => z.id) }) },
+              ]);
+          }}
           onDisarm={() => (data.pinLockedUntil ? Alert.alert('PIN locked', 'Too many wrong tries. Try again in a few minutes, or use the keypad.') : data.hasPin ? setPinFor({ device: alarm, action: 'disarm' }) : setPinSetup(true))} />}
 
         {hub && (
@@ -190,7 +199,7 @@ export default function HomeScreen({ navigation }) {
                 <View key={z.id} style={[s.zone, z.state.open && s.zoneOpen]}>
                   <Ionicons name={z.state.open ? 'alert-circle' : 'checkmark-circle'} size={16} color={z.state.open ? colors.error : colors.online} />
                   <Text style={s.zoneName} numberOfLines={1}>{z.name}</Text>
-                  <Text style={[s.zoneState, z.state.open && { color: colors.error }]}>{z.state.unavailable ? '?' : z.state.open ? 'Open' : 'OK'}</Text>
+                  <Text style={[s.zoneState, z.state.open && { color: colors.error }]}>{z.state.unavailable ? '?' : z.state.bypassed ? 'Bypassed' : z.state.open ? 'Open' : 'OK'}</Text>
                 </View>
               ))}
             </View>
