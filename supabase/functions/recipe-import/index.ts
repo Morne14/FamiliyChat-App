@@ -301,6 +301,7 @@ Deno.serve(async (req) => {
     if (e instanceof UserError) return json({ error: e.message, needsText: e.needsText || undefined }, 200);
     console.error(e);
     await db.rpc("recipe_import_log", { p_user: user, p_what: "import", p_model: null, p_in: 0, p_out: 0, p_cost: 0, p_ok: false, p_error: String(e).slice(0, 400) });
+    if (/credit balance|billing|overloaded|rate_limit/i.test(String(e))) return json({ error: "The AI reader is unavailable right now. Recipe websites still work, or tap \"start from a blank recipe\" to type it in.", needsText: true }, 200);
     return json({ error: "Something went wrong reading that. Try again, or paste the recipe text." }, 200);
   }
 });
