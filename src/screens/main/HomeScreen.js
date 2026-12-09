@@ -337,6 +337,14 @@ function ClimateCard({ s, colors, dev, send }) {
     <>
       <Text style={s.section}>{dev.name}</Text>
       <View style={s.card}>
+        {st.error ? (
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', marginBottom: st.current != null ? 10 : 0 }}>
+            <Ionicons name="warning-outline" size={16} color={colors.warning} />
+            <Text style={[s.muted, { flex: 1, color: colors.warning }]}>{st.error === 'the thermostat no longer accepts this pairing: pair again'
+              ? 'The thermostat forgot the hub. Pair it again on the hub computer.' : 'The hub can’t reach the thermostat right now.'}</Text>
+          </View>
+        ) : null}
+        {st.current == null && st.error ? null : (<>
         <View style={s.climateRow}>
           <View>
             <Text style={s.climateNow}>{st.current != null ? `${st.current}°` : '–'}</Text>
@@ -355,6 +363,7 @@ function ClimateCard({ s, colors, dev, send }) {
             </TouchableOpacity>
           ))}
         </View>
+        </>)}
       </View>
     </>
   );
