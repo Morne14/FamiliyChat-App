@@ -62,6 +62,16 @@ CREATE TABLE IF NOT EXISTS familychat."HomeSnapshot" (
   jpeg bytea NOT NULL CHECK (octet_length(jpeg) <= 600000),
   "takenAt" timestamptz NOT NULL DEFAULT now()
 );
+-- pictures taken because of an alert (kept 30 days, shown inside the alert message)
+CREATE TABLE IF NOT EXISTS familychat."HomeAlertPhoto" (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  "deviceId" text NOT NULL REFERENCES familychat."HomeDevice"(id) ON DELETE CASCADE,
+  jpeg bytea NOT NULL CHECK (octet_length(jpeg) <= 600000),
+  reason text,
+  "takenAt" timestamptz NOT NULL DEFAULT now()
+);
+ALTER TABLE familychat."HomeAlertPhoto" ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON familychat."HomeAlertPhoto" FROM PUBLIC, anon, authenticated;
 CREATE TABLE IF NOT EXISTS familychat."HomePin" (
   "userId" text PRIMARY KEY REFERENCES familychat."User"(id) ON DELETE CASCADE,
   "pinHash" text NOT NULL,
@@ -97,6 +107,15 @@ BEGIN
     PERFORM familychat.jarvis_post(familychat.jarvis_dm(u.id), p_text);
   END LOOP;
 END $$;
+
+-- ask every camera on the hub for a picture to go with an alert (at most one per camera per 30 s)
+CREATE OR REPLACE FUNCTION familychat.home_alert_cameras(p_hub text, p_reason text) RETURNS void LANGUAGE sql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public' AS $$
+  INSERT INTO "HomeCommand" ("deviceId", action, params)
+  SELECT d.id, 'snapshot', jsonb_build_object('alert', p_reason) FROM "HomeDevice" d
+   WHERE d."hubId" = p_hub AND d.kind = 'camera' AND NOT d.hidden AND NOT coalesce((d.state->>'unavailable')::boolean, false)
+     AND NOT EXISTS (SELECT 1 FROM "HomeCommand" c WHERE c."deviceId" = d.id AND c.action = 'snapshot' AND (c.params ? 'alert' OR c.params ? 'alertSent') AND c."createdAt" > now() - interval '30 seconds');
+$$;
 
 CREATE OR REPLACE FUNCTION familychat.home_hub_auth(p_token text) RETURNS familychat."HomeHub" LANGUAGE plpgsql SECURITY DEFINER
   SET search_path TO 'familychat', 'public', 'extensions' AS $$
@@ -315,6 +334,7 @@ BEGIN
       INSERT INTO "HomeEvent" ("hubId", "deviceId", kind, message) VALUES (h.id, d.id, 'alarm', 'Alarm: ' || familychat.home_alarm_label(d.state->>'state'));
       IF d.state->>'state' = 'triggered' THEN
         PERFORM familychat.home_alert('🚨 ALARM at home! ' || coalesce('Last opened: ' || (SELECT name FROM "HomeDevice" WHERE "hubId" = h.id AND kind = 'zone' AND (state->>'open')::boolean ORDER BY "updatedAt" DESC LIMIT 1), 'Check the cameras.'));
+        PERFORM familychat.home_alert_cameras(h.id, 'the alarm went off');
       END IF;
       v_alarm := d.state;
     ELSIF d.kind = 'zone' AND (old.state->>'open') IS DISTINCT FROM (d.state->>'open') THEN
@@ -322,6 +342,7 @@ BEGIN
       VALUES (h.id, d.id, 'zone', d.name || CASE WHEN (d.state->>'open')::boolean THEN ' opened' ELSE ' closed' END);
       IF (d.state->>'open')::boolean AND v_alarm->>'state' IN ('armed_away', 'armed_home') THEN
         PERFORM familychat.home_alert('⚠️ ' || d.name || ' opened while the alarm is ' || lower(familychat.home_alarm_label(v_alarm->>'state')) || '.');
+        PERFORM familychat.home_alert_cameras(h.id, d.name || ' opened');
       END IF;
     ELSIF d.kind = 'lock' AND (old.state->>'locked') IS DISTINCT FROM (d.state->>'locked') THEN
       INSERT INTO "HomeEvent" ("hubId", "deviceId", kind, message) VALUES (h.id, d.id, 'lock', d.name || CASE WHEN (d.state->>'locked')::boolean THEN ' locked' ELSE ' unlocked' END);
@@ -355,13 +376,31 @@ END $$;
 
 CREATE OR REPLACE FUNCTION public.fc_home_bridge_snapshot(p_token text, p_entity text, p_jpeg_base64 text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER
   SET search_path TO 'familychat', 'public', 'extensions' AS $$
-DECLARE h "HomeHub" := familychat.home_hub_auth(p_token); d "HomeDevice"; v_bytes bytea := decode(p_jpeg_base64, 'base64');
+DECLARE h "HomeHub" := familychat.home_hub_auth(p_token); d "HomeDevice"; v_bytes bytea := decode(p_jpeg_base64, 'base64'); v_reason text; v_photo text;
 BEGIN
   SELECT * INTO d FROM "HomeDevice" WHERE "hubId" = h.id AND "entityId" = p_entity AND kind = 'camera';
   IF NOT FOUND THEN RAISE EXCEPTION 'Camera not found'; END IF;
   IF substring(v_bytes FROM 1 FOR 3) <> '\xffd8ff'::bytea THEN RAISE EXCEPTION 'Snapshot must be a JPEG'; END IF;
   INSERT INTO "HomeSnapshot" ("deviceId", jpeg, "takenAt") VALUES (d.id, v_bytes, now())
   ON CONFLICT ("deviceId") DO UPDATE SET jpeg = EXCLUDED.jpeg, "takenAt" = now();
+  -- was this picture asked for by an alert? then send it to the adults (once)
+  SELECT c.params->>'alert' INTO v_reason FROM "HomeCommand" c
+   WHERE c."deviceId" = d.id AND c.action = 'snapshot' AND c.status IN ('queued', 'sent') AND c.params ? 'alert' AND c."createdAt" > now() - interval '60 seconds'
+   ORDER BY c."createdAt" LIMIT 1;
+  IF v_reason IS NOT NULL THEN
+    UPDATE "HomeCommand" SET params = (params - 'alert') || jsonb_build_object('alertSent', params->'alert') WHERE "deviceId" = d.id AND action = 'snapshot' AND status IN ('queued', 'sent') AND params ? 'alert';
+    INSERT INTO "HomeAlertPhoto" ("deviceId", jpeg, reason) VALUES (d.id, v_bytes, v_reason) RETURNING id INTO v_photo;
+    PERFORM familychat.home_alert('📷 ' || d.name || ' at ' || to_char(now() AT TIME ZONE 'America/Toronto', 'HH24:MI:SS') || ', when ' || v_reason || ' [[jarvis-photo:' || v_photo || ']]');
+  END IF;
+END $$;
+
+CREATE OR REPLACE FUNCTION public.fc_home_alert_photo(p_id text) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public', 'auth' AS $$
+DECLARE v_me text := familychat.home_require_adult(); p record;
+BEGIN
+  SELECT ap.*, d.name AS camera INTO p FROM "HomeAlertPhoto" ap JOIN "HomeDevice" d ON d.id = ap."deviceId" WHERE ap.id = p_id;
+  IF NOT FOUND THEN RETURN NULL; END IF;
+  RETURN jsonb_build_object('jpeg', translate(encode(p.jpeg, 'base64'), E'\n', ''), 'takenAt', p."takenAt", 'camera', p.camera, 'reason', p.reason);
 END $$;
 
 -- ---------- watchdog ----------
@@ -375,6 +414,7 @@ BEGIN
   UPDATE "HomeCommand" SET status = 'expired', "finishedAt" = now() WHERE status IN ('queued', 'sent') AND "createdAt" < now() - interval '60 seconds';
   DELETE FROM "HomeEvent" WHERE "createdAt" < now() - interval '365 days';
   DELETE FROM "HomeCommand" WHERE "createdAt" < now() - interval '90 days';
+  DELETE FROM "HomeAlertPhoto" WHERE "takenAt" < now() - interval '30 days';
 END $$;
 SELECT cron.unschedule(jobid) FROM cron.job WHERE jobname = 'home-watchdog';
 SELECT cron.schedule('home-watchdog', '* * * * *', $$SELECT familychat.home_watchdog();$$);
@@ -394,12 +434,12 @@ $$;
 -- ---------- grants ----------
 DO $$ DECLARE f text; BEGIN
   FOREACH f IN ARRAY ARRAY['familychat.home_require_adult()', 'familychat.home_alert(text)', 'familychat.home_hub_auth(text)',
-    'familychat.home_check_pin(text,text)', 'familychat.home_watchdog()', 'familychat.jarvis_home_status()'] LOOP
+    'familychat.home_check_pin(text,text)', 'familychat.home_watchdog()', 'familychat.jarvis_home_status()', 'familychat.home_alert_cameras(text,text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon, authenticated', f);
   END LOOP;
   FOREACH f IN ARRAY ARRAY['public.fc_home_create_hub(text)', 'public.fc_home_delete_hub(text)', 'public.fc_home_overview()', 'public.fc_home_set_pin(text,text)',
     'public.fc_home_command(text,text,jsonb,text)', 'public.fc_home_request_snapshot(text)', 'public.fc_home_snapshot(text)',
-    'public.fc_home_update_device(text,text,text,boolean)', 'public.fc_home_hidden_devices()'] LOOP
+    'public.fc_home_update_device(text,text,text,boolean)', 'public.fc_home_hidden_devices()', 'public.fc_home_alert_photo(text)'] LOOP
     EXECUTE format('REVOKE ALL ON FUNCTION %s FROM PUBLIC, anon', f);
     EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO authenticated', f);
   END LOOP;

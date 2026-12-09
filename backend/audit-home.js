@@ -47,7 +47,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     console.log('Who can see the house');
     await as(KAYLEE); ok(/adults/i.test((await tryErr(() => rpc('fc_home_overview()'))).e || ''), 'child cannot see the house');
     await as(CHANEL); const ov = await rpc('fc_home_overview()');
-    ok(ov.devices.length === 6 && ov.hubs[0].online && !ov.isOwner && !ov.hasPin, 'adult sees devices; not owner; no PIN yet');
+    ok(ov.devices.length === 6 && ov.hubs.find((h) => h.id === hub.id).online && !ov.isOwner && !ov.hasPin, 'adult sees devices; not owner; no PIN yet');
     const dev = Object.fromEntries(ov.devices.map((d) => [d.kind, d]));
 
     console.log('Commands');
@@ -102,6 +102,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok(ev.includes('Alarm: ALARM') && ev.includes('Back door opened') && ev.some((m) => /Kitchen light: turn on/.test(m)), 'activity log has alarm, zone and who did what');
 
     console.log('Cameras');
+    await svc(); await q(`update familychat."HomeCommand" set status='done' where action='snapshot' and status in ('queued','sent')`);   // the alarm above already asked for an alert picture
     await as(CHANEL); await rpc(`fc_home_request_snapshot($1)`, [dev.camera.id]); await rpc(`fc_home_request_snapshot($1)`, [dev.camera.id]);
     await anon(); const s3 = await rpc(`fc_home_bridge_sync($1,$2::jsonb)`, [T, JSON.stringify(states({ alarm: 'triggered', backOpen: true }))]);
     ok(s3.commands.filter((x) => x.action === 'snapshot').length === 1, 'repeated snapshot requests are merged');
@@ -123,7 +124,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await anon(); await rpc(`fc_home_bridge_sync($1,$2::jsonb)`, [T, JSON.stringify(states())]);
     await svc(); ok(await jarvisMsgs(CHANEL, '✅%') === 1, 'back online → alert');
     const hs = (await one('select familychat.jarvis_home_status() r')).r;
-    ok(hs.alarm === 'Disarmed' && hs.hubs[0].online, "Jarvis's home_status reads the real house", JSON.stringify(hs).slice(0, 120));
+    ok(hs.alarm === 'Disarmed' && hs.hubs.some((h) => h.name === 'Test house' && h.online), "Jarvis's home_status reads the real house", JSON.stringify(hs).slice(0, 120));
     await c.query(`update familychat."HomeCommand" set "createdAt"=now()-interval '2 minutes', status='queued' where "deviceId"=$1`, [dev.lock.id]);
     await anon(); const s4 = await rpc(`fc_home_bridge_sync($1,$2::jsonb)`, [T, JSON.stringify(states())]);
     ok(!s4.commands.some((x) => x.entityId === 'lock.front'), 'commands older than 60 s are never delivered');

@@ -4,10 +4,39 @@ import { useSignedUrl } from '../utils/media';
 import { getMessagePreview } from '../utils/formatters';
 import { parseBotHtml } from '../utils/richText';
 import { saveMedia, fileNameFor } from '../utils/download';
-import { jarvisAsk, jarvisDecide, splitJarvisMarkers, JARVIS_ID } from '../api/chat.api';
+import { jarvisAsk, jarvisDecide, splitJarvisMarkers, homeAlertPhoto, JARVIS_ID } from '../api/chat.api';
 
 const DECIDED = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work', other: 'Only the person who asked can approve this' };
 // Approve / Cancel under a Jarvis reply that wants to do something. The server checks who may decide.
+// camera picture attached to a home alert ([[jarvis-photo:ID]]); adults only, kept 30 days
+function JarvisPhoto({ photoId }) {
+  const [p, setP] = useState(null);
+  const [err, setErr] = useState(null);
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    homeAlertPhoto(photoId)
+      .then((x) => { if (alive) (x ? setP(x) : setErr('Picture no longer kept (30 days)')); })
+      .catch((e) => { if (alive) setErr(/adult/i.test(e.message) ? 'Only adults can see home pictures' : 'Couldn’t load the picture'); });
+    return () => { alive = false; };
+  }, [photoId]);
+  if (err) return <div style={{ fontStyle: 'italic', opacity: 0.7, marginTop: 6 }}>📷 {err}</div>;
+  if (!p) return <div style={{ width: 320, height: 180, marginTop: 6, borderRadius: 8, background: 'rgba(128,128,128,0.2)' }} />;
+  const src = `data:image/jpeg;base64,${p.jpeg}`;
+  return (
+    <>
+      <img src={src} alt={`Picture from ${p.camera}`} title="Click to enlarge" onClick={() => setBig(true)}
+        style={{ width: 320, maxWidth: '100%', marginTop: 6, borderRadius: 8, cursor: 'zoom-in', display: 'block' }} />
+      {big && (
+        <div onClick={() => setBig(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.9)', zIndex: 1000, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', cursor: 'zoom-out' }}>
+          <img src={src} alt="" style={{ maxWidth: '92vw', maxHeight: '80vh' }} />
+          <div style={{ color: '#fff', marginTop: 10 }}>{p.camera} · {new Date(p.takenAt).toLocaleString()}{p.reason ? ` · when ${p.reason}` : ''}</div>
+        </div>
+      )}
+    </>
+  );
+}
+
 function JarvisApproval({ actionId }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState(null);
@@ -200,6 +229,7 @@ function Message({ message, me, isGroup, showSender, quickReactions, onReact, on
             return (
               <div className="body">
                 {message.format === 'html' ? <RichBody html={message.content} /> : <LinkText text={j ? j.clean : message.content} />}
+                {j?.photos.map((id) => <JarvisPhoto key={id} photoId={id} />)}
                 {j?.actions.map((id) => <JarvisApproval key={id} actionId={id} />)}
               </div>
             );

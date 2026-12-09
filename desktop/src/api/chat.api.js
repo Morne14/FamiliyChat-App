@@ -252,7 +252,15 @@ export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
 export const jarvisOpenChat = async () => rpc('fc_jarvis_open_chat');
 export const splitJarvisMarkers = (text) => {
-  const actions = [];
-  const clean = String(text || '').replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (_, id) => { actions.push(id); return ''; }).trim();
-  return { clean, actions };
+  const actions = [], photos = [];
+  const clean = String(text || '')
+    .replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (_, id) => { actions.push(id); return ''; })
+    .replace(/\[\[jarvis-photo:([0-9a-f-]{36})\]\]/gi, (_, id) => { photos.push(id); return ''; }).trim();
+  return { clean, actions, photos };
+};
+// a camera picture attached to a home alert (adults only, kept 30 days)
+export const homeAlertPhoto = async (id) => {
+  const { data, error } = await supabase.rpc('fc_home_alert_photo', { p_id: id });
+  if (error) throw error;
+  return data;
 };
