@@ -279,11 +279,13 @@ function CameraTile({ s, colors, cam, onOpen }) {
     const every = setInterval(refresh, 30000);
     return () => { alive = false; clearInterval(every); clearTimeout(fetchT); };
   }, [cam.id]));
+  // the bridge reports why a camera can't send pictures (unreachable, wrong camera account…)
+  const problem = cam.state?.online === false ? 'Camera offline' : cam.state?.error ? 'No picture: tap for details' : null;
   return (
     <TouchableOpacity activeOpacity={0.85} onPress={onOpen} style={s.camTile}>
       {img ? <Image source={{ uri: `data:image/jpeg;base64,${img.jpeg}` }} style={s.camImg} resizeMode="cover" />
         : <View style={[s.camImg, s.center]}><Ionicons name="videocam-outline" size={32} color={colors.textSecondary} /></View>}
-      <View style={s.camLabel}><Text style={s.camName}>{cam.name}</Text><Text style={s.camAgo}>{img ? ago(img.takenAt) : '…'}</Text></View>
+      <View style={s.camLabel}><Text style={s.camName}>{cam.name}</Text><Text style={[s.camAgo, problem && { color: '#ffb4a8' }]} numberOfLines={1}>{problem || (img ? ago(img.takenAt) : '…')}</Text></View>
     </TouchableOpacity>
   );
 }
@@ -305,7 +307,9 @@ function CameraModal({ cam, s, colors, onClose }) {
     <Modal visible={!!cam} animationType="fade" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
       <View style={{ flex: 1, backgroundColor: '#000', justifyContent: 'center' }}>
         {img ? <Image source={{ uri: `data:image/jpeg;base64,${img.jpeg}` }} style={{ width: '100%', aspectRatio: 16 / 9 }} resizeMode="contain" fadeDuration={0} />
-          : <ActivityIndicator color="#fff" />}
+          : cam?.state?.error || cam?.state?.online === false
+            ? <Text style={{ color: '#fff', textAlign: 'center', paddingHorizontal: 30, fontSize: 15 }}>{cam.state.online === false ? 'The hub can’t reach this camera. Check it has power and Wi-Fi.' : `No picture: ${cam.state.error}`}</Text>
+            : <ActivityIndicator color="#fff" />}
         <View style={s.camBar}>
           <Text style={{ color: '#fff', fontWeight: '600', flex: 1 }}>{cam?.name}  <Text style={{ color: '#aaa', fontWeight: '400' }}>{img ? ago(img.takenAt) : ''}</Text></Text>
           <TouchableOpacity onPress={() => Linking.openURL('tapo://').catch(() => Alert.alert('Tapo', 'The Tapo app isn’t installed on this phone.'))} style={{ marginRight: 18 }}>
