@@ -9,6 +9,7 @@ import PressScale from '../../components/common/PressScale';
 import { sameDay, startOfDay, clock, dayLabel } from '../../components/planner/WhenPicker';
 import { calList, taskLists, taskListSave } from '../../api/chat.api';
 import { logError } from '../../utils/logger';
+import TaskBoard from '../../components/planner/TaskBoard';
 import { googleEvents } from '../../utils/googleFeed';
 
 const GOOGLE_BLUE = '#4285F4';
@@ -140,22 +141,20 @@ export default function PlannerScreen({ navigation }) {
           <TouchableOpacity style={s.fab} onPress={() => navigation.navigate('EventEdit', { day: selected.toISOString() })} accessibilityRole="button" accessibilityLabel="New event"><Ionicons name="add" size={30} color={colors.background} /></TouchableOpacity>
         </>
       ) : (
-        <ScrollView refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
-          <TouchableOpacity style={s.listRow} onPress={() => navigation.navigate('TaskList', { mine: true })} accessibilityLabel="My tasks">
-            <Ionicons name="person-circle-outline" size={26} color={colors.primary} style={{ marginRight: 12 }} />
-            <Text style={s.listName}>Assigned to me</Text><Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-          </TouchableOpacity>
-          {lists.map((l) => (
-            <TouchableOpacity key={l.id} style={s.listRow} onPress={() => navigation.navigate('TaskList', { listId: l.id, name: l.name, canEdit: l.canEdit })} accessibilityLabel={`List ${l.name}`}>
-              <Ionicons name={l.scope === 'FAMILY' ? 'people-outline' : 'lock-closed-outline'} size={24} color={l.scope === 'FAMILY' ? colors.primary : colors.accent} style={{ marginRight: 12 }} />
-              <View style={{ flex: 1 }}><Text style={s.listName}>{l.name}</Text><Text style={s.itemSub}>{l.scope === 'FAMILY' ? 'Family' : 'Just me'}</Text></View>
-              {l.openCount > 0 && <View style={s.badge}><Text style={s.badgeText}>{l.openCount}</Text></View>}
-              <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
-            </TouchableOpacity>
-          ))}
-          {lists.length === 0 && <Text style={s.empty}>No lists yet. Make one for groceries, chores, anything.</Text>}
-          <TouchableOpacity style={s.newList} onPress={() => setNewList({ name: '', scope: 'FAMILY' })} accessibilityRole="button" accessibilityLabel="New list"><Ionicons name="add-circle-outline" size={22} color={colors.primary} /><Text style={s.newListText}>New list</Text></TouchableOpacity>
-        </ScrollView>
+        <TaskBoard
+          view="mine"
+          header={
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 4 }} style={{ flexGrow: 0 }}>
+              <Text style={[s.itemSub, { alignSelf: 'center' }]}>Lists:</Text>
+              {lists.map((l) => (
+                <TouchableOpacity key={l.id} style={s.filter} onPress={() => navigation.navigate('TaskList', { listId: l.id, name: l.name, canEdit: l.canEdit })} accessibilityLabel={`List ${l.name}`}>
+                  <Text style={s.filterText}>{l.scope === 'PRIVATE' ? '🔒 ' : ''}{l.name}{l.openCount ? ` · ${l.openCount}` : ''}</Text>
+                </TouchableOpacity>
+              ))}
+              <TouchableOpacity style={s.filter} onPress={() => setNewList({ name: '', scope: 'FAMILY' })} accessibilityLabel="New list"><Text style={[s.filterText, { color: colors.primary }]}>＋ New list</Text></TouchableOpacity>
+            </ScrollView>
+          }
+        />
       )}
 
       <Modal visible={!!newList} transparent animationType="fade" onRequestClose={() => setNewList(null)}>

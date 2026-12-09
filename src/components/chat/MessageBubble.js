@@ -76,7 +76,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const nav = useNavigation();
   const planText = () => (message.type === 'TEXT' ? (message.content || '') : (getMessagePreview(message) || '')).trim().slice(0, 200);
   const addToCalendar = () => { setMenuVisible(false); nav.navigate('EventEdit', { prefillTitle: planText() }); };
-  const addAsTask = () => { setMenuVisible(false); nav.navigate('TaskAdd', { prefillTitle: planText() || 'Task from chat' }); };
+  const addAsTask = () => { setMenuVisible(false); nav.navigate('TaskAdd', { prefillTitle: planText() || 'Task from chat', messageId: message?.id }); };
 
   // Media lives in a private bucket — sign once and reuse for bubble, voice note and viewer
   const mediaUri = useSignedUrl(message.mediaUrl);

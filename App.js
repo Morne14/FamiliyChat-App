@@ -1,5 +1,6 @@
 import 'react-native-gesture-handler';
 import { syncGoogleReminders } from './src/utils/googleReminders';
+import { syncTaskReminders } from './src/utils/taskReminders';
 import React, { useEffect } from 'react';
 import { Platform, AppState } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
@@ -45,7 +46,7 @@ Notifications.setNotificationHandler({
 const openConversationFromNotification = (response) => {
   const data = response?.notification?.request?.content?.data;
   // an event reminder opens the Planner instead of a chat
-  if (data?.type === 'reminder' || data?.type === 'google-reminder') {
+  if (data?.type === 'reminder' || data?.type === 'google-reminder' || data?.type === 'task-reminder') {
     const goPlanner = (attemptsLeft) => {
       if (navigationRef.isReady()) navigationRef.navigate('Tabs', { screen: 'Planner' });
       else if (attemptsLeft > 0) setTimeout(() => goPlanner(attemptsLeft - 1), 300);
@@ -84,10 +85,10 @@ export default function App() {
     // Over-the-air updates: look for a newer version now, and again whenever the app comes back after 10+ minutes away
     let lastCheck = Date.now();
     setTimeout(() => checkForAppUpdate(), 4000);
-    setTimeout(() => syncGoogleReminders(), 8000);
+    setTimeout(() => { syncGoogleReminders(); syncTaskReminders(); }, 8000);
     const updateSub = AppState.addEventListener('change', (st) => {
       if (st === 'active' && Date.now() - lastCheck > 10 * 60 * 1000) { lastCheck = Date.now(); checkForAppUpdate(); }
-      if (st === 'active') syncGoogleReminders();
+      if (st === 'active') { syncGoogleReminders(); syncTaskReminders(); }
     });
 
     // Create Android notification channel (required for Android 8+)
