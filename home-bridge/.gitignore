@@ -1,3 +1,5 @@
 node_modules/
 .env
 homekit-pairings.json
+tuya-*.json
+.fake-tuya-state.json
