@@ -20,6 +20,7 @@ import RichText from './RichText';
 import { extractUrl } from '../../utils/linkPreview';
 import { deleteMessage, starMessage, editMessage, pinMessage, reactToMessage, jarvisAsk, splitJarvisMarkers, JARVIS_ID } from '../../api/chat.api';
 import JarvisApproval from './JarvisApproval';
+import JarvisPhoto from './JarvisPhoto';
 import { useChatStore } from '../../store';
 import { useSocket } from '../../contexts/SocketContext';
 import { retrySend, discardPending } from '../../utils/outbox';
@@ -283,6 +284,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                     ) : textContent}
                   </Text>
                   {linkUrl && <LinkPreviewCard url={linkUrl} />}
+                  {jarvisParts?.photos.map((id) => <JarvisPhoto key={id} photoId={id} />)}
                   {jarvisParts?.actions.map((id) => <JarvisApproval key={id} actionId={id} />)}
                 </>
               )}
