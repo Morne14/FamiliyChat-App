@@ -104,7 +104,7 @@ export default function HomeScreen({ navigation }) {
   const climates = dev.filter((d) => d.kind === 'climate');
   const toggles = dev.filter((d) => ['light', 'switch', 'lock'].includes(d.kind));
   const rooms = [...new Set(toggles.map((d) => d.room || 'Other'))];
-  const hub = data.hubs[0];
+  const hub = data.hubs.find((h) => h.online) || data.hubs[0];   // with several hubs, show the one that is up
   const offline = hub && !hub.online;
 
   const runScene = async (sc) => {
