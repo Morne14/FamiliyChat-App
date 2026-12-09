@@ -30,7 +30,7 @@ const ago = (iso) => {
   return new Date(iso).toLocaleDateString();
 };
 
-export default function HomeScreen() {
+export default function HomeScreen({ navigation }) {
   const { colors } = useTheme();
   const s = styles(colors);
   const [data, setData] = useState(null);
@@ -208,6 +208,9 @@ export default function HomeScreen() {
             <Text style={s.link}>{data.hasPin ? 'Change my security PIN' : 'Set my security PIN'}</Text>
           </TouchableOpacity>
         )}
+        <TouchableOpacity onPress={() => navigation.navigate('CyncTest')} style={{ marginTop: 14, alignItems: 'center' }}>
+          <Text style={s.link}>Connect Cync lights (test)</Text>
+        </TouchableOpacity>
       </ScrollView>
 
       <PinSheet visible={!!pinFor} s={s} colors={colors} title={pinFor?.action === 'unlock' ? `Unlock ${pinFor?.device.name}` : 'Disarm the alarm'}
