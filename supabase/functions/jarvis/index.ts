@@ -44,6 +44,18 @@ const SCHEMAS: Record<string, { description: string; input_schema: Record<string
     input_schema: { type: "object", properties: { search: { type: "string", description: "words to look for, e.g. disarm, back door" }, day: { type: "string", description: "today, yesterday or YYYY-MM-DD" }, group: { type: "string", enum: ["alarm", "doors", "commands", "problems"] } } } },
   home_alerts: { description: "Change the asking person's own home alert settings: camera pictures (photo), hub offline/online (hub), nightly arm reminder (reminder), and quiet hours like 23:00-07:00 or off (optional alerts are held then sent as one summary). Alarm, door-opened-while-armed and PIN alerts can never be switched off. Call with no fields to read the current settings.",
     input_schema: { type: "object", properties: { photo: { type: "boolean" }, hub: { type: "boolean" }, reminder: { type: "boolean" }, quiet: { type: "string", description: "23:00-07:00 or off" } } } },
+  recipe_search: { description: "Search the FAMILY COOKBOOK (recipes the family saved). Use search/tag for names or ingredients, or 'have' with a list of ingredients for 'what can we make with…' (ranks recipes by what they already have and shows what's missing). Prefer the family's own recipes before suggesting new ones.",
+    input_schema: { type: "object", properties: { search: { type: "string" }, tag: { type: "string" }, favorites: { type: "boolean" }, have: { type: "array", items: { type: "string" } } } } },
+  recipe_get: { description: "Get one family recipe in full (ingredients, steps, story) by id from recipe_search.",
+    input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } },
+  recipe_save: { description: "Save a recipe to the family cookbook, only when the person asks you to save/add one. Quantities as numbers (1.5 not 1 1/2). Link each step to the ingredients it uses (0-based positions). timerSec for steps with a cooking/waiting time.",
+    input_schema: { type: "object", required: ["title", "ingredients", "steps"], properties: {
+      title: { type: "string" }, description: { type: "string" }, servings: { type: "number" }, prepMin: { type: "integer" }, cookMin: { type: "integer" },
+      ingredients: { type: "array", items: { type: "object", required: ["item"], properties: { qty: { type: "number" }, unit: { type: "string" }, item: { type: "string" }, note: { type: "string" } } } },
+      steps: { type: "array", items: { type: "object", required: ["text"], properties: { text: { type: "string" }, timerSec: { type: "integer" }, ingredientRefs: { type: "array", items: { type: "integer" } } } } },
+      tags: { type: "array", items: { type: "string" } } } } },
+  recipe_groceries: { description: "Add the ingredients of family recipes to the shared Groceries list in the Planner (merged, scaled to servings).",
+    input_schema: { type: "object", properties: { recipes: { type: "array", items: { type: "object", properties: { id: { type: "string" }, servings: { type: "number" } }, required: ["id"] } } }, required: ["recipes"] } },
   home_run_scene: { description: "Run one of the family's home scenes by name (e.g. Goodnight, Away). The person must tap Approve.",
     input_schema: { type: "object", properties: { scene: { type: "string" } }, required: ["scene"] } },
 };
