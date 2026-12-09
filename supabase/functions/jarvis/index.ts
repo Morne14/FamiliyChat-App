@@ -99,6 +99,7 @@ async function handle(jobId: number) {
   const model = pickModel(ctx, question);
   const messages: any[] = [{ role: "user", content: `Recent chat (oldest first):\n${chatHistory(ctx)}\n\n---\n${ctx.user.name} asks: ${question}${replied}` }];
   let tin = 0, tout = 0, searches = 0, reply = "", stuck = true;
+  const pendingIds: string[] = [];          // actions waiting for Approve, created in THIS job
   try {
     for (let turn = 0; turn < MAX_TURNS; turn++) {
       const res = await claude.messages.create({ model, max_tokens: 1024, system: systemPrompt(ctx), tools, messages });
@@ -111,6 +112,7 @@ async function handle(jobId: number) {
       for (const b of res.content as any[]) {
         if (b.type !== "tool_use") continue;
         const { data } = await db.rpc("jarvis_run_tool", { p_job: jobId, p_tool: b.name, p_input: b.input ?? {} });
+        if (data?.pending && typeof data.action_id === "string") pendingIds.push(data.action_id);
         results.push({ type: "tool_result", tool_use_id: b.id, content: JSON.stringify(data ?? { ok: false, error: "no result" }).slice(0, 20000), is_error: !data?.ok });
       }
       messages.push({ role: "user", content: results });
@@ -118,6 +120,10 @@ async function handle(jobId: number) {
     const [pin, pout] = PRICE[model];
     const cost = Math.round((tin * pin + tout * pout) + searches * WEB_SEARCH_USD * 1e6);
     if (stuck) reply = "I got tangled up doing that. Could you ask it a different way?";
+    // Approve buttons: keep only markers for actions this job really created, and add any the model forgot
+    // (otherwise the person reads "tap Approve" and there is no button)
+    reply = reply.replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (m, id) => (pendingIds.includes(id) ? m : "")).trim();
+    for (const id of pendingIds) if (!reply.includes(`[[jarvis-action:${id}]]`)) reply = `${reply || "Tap Approve to go ahead."} [[jarvis-action:${id}]]`;
     if (ctx.settings?.showProvider) reply += `\n\n· ${model.includes("haiku") ? "Haiku" : "Sonnet"}`;
     await finish(reply || "Done.", { p_status: "done", p_provider: "anthropic", p_model: model, p_in: tin, p_out: tout, p_cost_micros: cost });
   } catch (e) {
