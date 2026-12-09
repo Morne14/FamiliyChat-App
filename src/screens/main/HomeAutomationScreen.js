@@ -7,7 +7,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
   homeOverview, homeAutomations, homeSaveScene, homeDeleteScene, homeRunScene, homeSaveSchedule, homeToggleSchedule, homeDeleteSchedule,
-  homeArmReminderTime, homeSetArmReminder,
+  homeArmReminderTime, homeAlertPrefs, homeSetAlertPrefs, homeSetArmReminder,
 } from '../../api/home.api';
 
 // Scenes (one tap does several things) and schedules (things that happen by themselves at a time or at sunset).
@@ -70,14 +70,16 @@ export default function HomeAutomationScreen({ navigation }) {
   const [reminder, setReminder] = useState(null);            // 'HH:MM' or null = off
   const [reminderEdit, setReminderEdit] = useState(null);    // text while editing
   const [devices, setDevices] = useState([]);
+  const [prefs, setPrefs] = useState(null);
+  const [quietEdit, setQuietEdit] = useState(null);       // {start, end} while editing
   const [err, setErr] = useState(null);
   const [sceneEdit, setSceneEdit] = useState(null);       // scene being edited (or {} for new)
   const [schedEdit, setSchedEdit] = useState(null);
 
   const load = useCallback(async () => {
     try {
-      const [a, o, rt] = await Promise.all([homeAutomations(), homeOverview(), homeArmReminderTime().catch(() => null)]);
-      setAuto(a); setDevices(o.devices.filter((d) => OPTIONS[d.kind])); setIsOwner(!!o.isOwner); setReminder(rt); setErr(null);
+      const [a, o, rt, ap] = await Promise.all([homeAutomations(), homeOverview(), homeArmReminderTime().catch(() => null), homeAlertPrefs().catch(() => null)]);
+      setAuto(a); setDevices(o.devices.filter((d) => OPTIONS[d.kind])); setIsOwner(!!o.isOwner); setReminder(rt); setPrefs(ap); setErr(null);
     } catch (e) { setErr(e.message || 'Could not load'); logError('screens/main/HomeAutomationScreen.js', e); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -95,6 +97,7 @@ export default function HomeAutomationScreen({ navigation }) {
       load();
     } catch (e) { Alert.alert(t.name, e.message); }
   };
+  const savePrefs = async (p) => { const prev = prefs; setPrefs({ ...prefs, ...p }); try { await homeSetAlertPrefs({ ...prefs, ...p }); return true; } catch (e) { setPrefs(prev); Alert.alert('Alerts', e.message); return false; } };
   const remove = (what, name, fn) => Alert.alert(`Delete ${what}?`, what === 'scene' ? `"${name}" and any schedules that use it will be deleted.` : `"${name}" will stop.`, [
     { text: 'Cancel' }, { text: 'Delete', style: 'destructive', onPress: async () => { try { await fn(); load(); } catch (e) { Alert.alert('Delete', e.message); } } },
   ]);
@@ -181,6 +184,39 @@ export default function HomeAutomationScreen({ navigation }) {
             ))}
           {!isOwner && <Text style={[s.muted, { marginTop: 6 }]}>The family owner can change it.</Text>}
         </View>
+
+        {prefs && (
+          <>
+            <Text style={s.section}>My alerts</Text>
+            <View style={s.card}>
+              <Text style={s.muted}>Just for you. The alarm going off, doors opening while armed and PIN lockouts always come through, day or night.</Text>
+              {[['photo', 'Camera pictures with alerts'], ['hub', 'Hub offline / back online'], ['reminder', 'Nightly "alarm still off" reminder']].map(([k, label]) => (
+                <View key={k} style={[s.rowTop, { marginTop: 10 }]}>
+                  <Text style={[s.label, { flex: 1 }]}>{label}</Text>
+                  <Switch value={!!prefs[k]} onValueChange={(v) => savePrefs({ [k]: v })} />
+                </View>
+              ))}
+              <View style={[s.rowTop, { marginTop: 14 }]}>
+                <Ionicons name="moon-outline" size={20} color={colors.primary} />
+                <Text style={[s.label, { flex: 1 }]}>{prefs.quietStart ? `Quiet hours ${prefs.quietStart}–${prefs.quietEnd}` : 'Quiet hours off'}</Text>
+                <Switch value={!!prefs.quietStart} onValueChange={(v) => savePrefs(v ? { quietStart: '23:00', quietEnd: '07:00' } : { quietStart: null, quietEnd: null })} />
+              </View>
+              <Text style={s.muted}>The others wait and arrive together as one message when quiet hours end.{prefs.held ? ` ${prefs.held} waiting now.` : ''}</Text>
+              {prefs.quietStart && (quietEdit === null
+                ? <TouchableOpacity onPress={() => setQuietEdit({ start: prefs.quietStart, end: prefs.quietEnd })}><Text style={[s.link, { marginTop: 10 }]}>Change times</Text></TouchableOpacity>
+                : (
+                  <View style={[s.chips, { marginTop: 10, alignItems: 'center' }]}>
+                    {['start', 'end'].map((k) => (
+                      <TextInput key={k} value={quietEdit[k]} onChangeText={(t) => setQuietEdit({ ...quietEdit, [k]: t.replace(/[^0-9:]/g, '').slice(0, 5) })} keyboardType="numbers-and-punctuation"
+                        style={[s.input, { width: 80, textAlign: 'center' }]} placeholder={k === 'start' ? '23:00' : '07:00'} placeholderTextColor={colors.textTertiary} />
+                    ))}
+                    <TouchableOpacity onPress={async () => { if (await savePrefs({ quietStart: quietEdit.start, quietEnd: quietEdit.end })) setQuietEdit(null); }} style={s.runBtn}><Text style={s.runText}>Save</Text></TouchableOpacity>
+                    <TouchableOpacity onPress={() => setQuietEdit(null)}><Text style={s.muted}>Cancel</Text></TouchableOpacity>
+                  </View>
+                ))}
+            </View>
+          </>
+        )}
 
         {ideas.length > 0 && (
           <>
