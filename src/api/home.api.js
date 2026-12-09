@@ -30,3 +30,6 @@ export const homeSaveSchedule = (s) => rpc('fc_home_save_schedule', {
 });
 export const homeToggleSchedule = (id, enabled) => rpc('fc_home_toggle_schedule', { p_id: id, p_enabled: enabled });
 export const homeDeleteSchedule = (id) => rpc('fc_home_delete_schedule', { p_id: id });
+// nightly "alarm still off" reminder: 'HH:MM' or null (off). Only the owner can change it.
+export const homeArmReminderTime = () => rpc('fc_home_arm_reminder_time');
+export const homeSetArmReminder = (time) => rpc('fc_home_set_arm_reminder', { p_time: time || '' });

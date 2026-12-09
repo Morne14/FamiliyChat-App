@@ -7,6 +7,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
   homeOverview, homeAutomations, homeSaveScene, homeDeleteScene, homeRunScene, homeSaveSchedule, homeToggleSchedule, homeDeleteSchedule,
+  homeArmReminderTime, homeSetArmReminder,
 } from '../../api/home.api';
 
 // Scenes (one tap does several things) and schedules (things that happen by themselves at a time or at sunset).
@@ -65,6 +66,9 @@ export default function HomeAutomationScreen({ navigation }) {
   const { colors } = useTheme();
   const s = styles(colors);
   const [auto, setAuto] = useState(null);
+  const [isOwner, setIsOwner] = useState(false);
+  const [reminder, setReminder] = useState(null);            // 'HH:MM' or null = off
+  const [reminderEdit, setReminderEdit] = useState(null);    // text while editing
   const [devices, setDevices] = useState([]);
   const [err, setErr] = useState(null);
   const [sceneEdit, setSceneEdit] = useState(null);       // scene being edited (or {} for new)
@@ -72,8 +76,8 @@ export default function HomeAutomationScreen({ navigation }) {
 
   const load = useCallback(async () => {
     try {
-      const [a, o] = await Promise.all([homeAutomations(), homeOverview()]);
-      setAuto(a); setDevices(o.devices.filter((d) => OPTIONS[d.kind])); setErr(null);
+      const [a, o, rt] = await Promise.all([homeAutomations(), homeOverview(), homeArmReminderTime().catch(() => null)]);
+      setAuto(a); setDevices(o.devices.filter((d) => OPTIONS[d.kind])); setIsOwner(!!o.isOwner); setReminder(rt); setErr(null);
     } catch (e) { setErr(e.message || 'Could not load'); logError('screens/main/HomeAutomationScreen.js', e); }
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
@@ -156,6 +160,27 @@ export default function HomeAutomationScreen({ navigation }) {
             </View>
           );
         })}
+
+        <Text style={s.section}>Nightly reminder</Text>
+        <View style={s.card}>
+          <View style={s.rowTop}>
+            <Ionicons name="notifications-outline" size={22} color={colors.primary} />
+            <Text style={s.cardTitle}>{reminder ? `Alarm still off at ${reminder}` : 'Off'}</Text>
+            {isOwner && <Switch value={!!reminder} onValueChange={async (v) => { try { await homeSetArmReminder(v ? '23:00' : null); load(); } catch (e) { Alert.alert('Reminder', e.message); } }} />}
+          </View>
+          <Text style={s.muted}>If the alarm is still disarmed at this time, you and the other adults get a message in Jarvis, with any doors or windows left open.</Text>
+          {isOwner && reminder && (reminderEdit === null
+            ? <TouchableOpacity onPress={() => setReminderEdit(reminder)}><Text style={[s.link, { marginTop: 10 }]}>Change time</Text></TouchableOpacity>
+            : (
+              <View style={[s.chips, { marginTop: 10, alignItems: 'center' }]}>
+                <TextInput value={reminderEdit} onChangeText={(t) => setReminderEdit(t.replace(/[^0-9:]/g, '').slice(0, 5))} keyboardType="numbers-and-punctuation"
+                  style={[s.input, { width: 100, textAlign: 'center' }]} placeholder="23:00" placeholderTextColor={colors.textTertiary} />
+                <TouchableOpacity onPress={async () => { try { await homeSetArmReminder(reminderEdit); setReminderEdit(null); load(); } catch (e) { Alert.alert('Reminder', e.message); } }} style={s.runBtn}><Text style={s.runText}>Save</Text></TouchableOpacity>
+                <TouchableOpacity onPress={() => setReminderEdit(null)}><Text style={s.muted}>Cancel</Text></TouchableOpacity>
+              </View>
+            ))}
+          {!isOwner && <Text style={[s.muted, { marginTop: 6 }]}>The family owner can change it.</Text>}
+        </View>
 
         {ideas.length > 0 && (
           <>
