@@ -9,7 +9,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { serif } from '../../theme/fonts';
 import { logError } from '../../utils/logger';
 import {
-  homeOverview, homeCommand, homeSetPin, homeRequestSnapshot, homeSnapshot, homeCreateHub, homeDeleteHub, homeCommandResult,
+  homeOverview, homeCommand, homeSetPin, homeRequestSnapshot, homeSnapshot, homeCreateHub, homeDeleteHub, homeCommandResult, homeAutomations, homeRunScene,
 } from '../../api/home.api';
 
 const ALARM = {
@@ -42,6 +42,8 @@ export default function HomeScreen({ navigation }) {
   const [token, setToken] = useState(null);             // new hub token, shown once
   const [showAllEvents, setShowAllEvents] = useState(false);
   const fastUntil = useRef(0);
+  const [scenes, setScenes] = useState([]);
+  const [runningScene, setRunningScene] = useState(null);
 
   const load = useCallback(async () => {
     try { setData(await homeOverview()); setErr(null); }
@@ -54,6 +56,7 @@ export default function HomeScreen({ navigation }) {
     let alive = true, timer;
     const tick = async () => { await load(); if (alive) timer = setTimeout(tick, Date.now() < fastUntil.current ? 1000 : 3000); };
     tick();
+    homeAutomations().then((a) => alive && setScenes(a.scenes)).catch(() => {});
     return () => { alive = false; clearTimeout(timer); };
   }, [load]));
 
@@ -104,6 +107,15 @@ export default function HomeScreen({ navigation }) {
   const hub = data.hubs[0];
   const offline = hub && !hub.online;
 
+  const runScene = async (sc) => {
+    setRunningScene(sc.id);
+    try {
+      const r = await homeRunScene(sc.id);
+      fastUntil.current = Date.now() + 10000; load();
+      if (r.skipped.length) Alert.alert(sc.name, `Skipped ${r.skipped.length}:\n${r.skipped.join('\n')}`);
+    } catch (e) { Alert.alert(sc.name, e.message); } finally { setRunningScene(null); }
+  };
+
   const addHub = async () => {
     try { const r = await homeCreateHub('Home'); setToken(r.token); load(); }
     catch (e) { Alert.alert('Add hub', e.message); }
@@ -147,6 +159,28 @@ export default function HomeScreen({ navigation }) {
         {alarm && <AlarmCard s={s} colors={colors} alarm={alarm} zones={zones}
           onArm={(mode) => send(alarm, mode)}
           onDisarm={() => (data.pinLockedUntil ? Alert.alert('PIN locked', 'Too many wrong tries. Try again in a few minutes, or use the keypad.') : data.hasPin ? setPinFor({ device: alarm, action: 'disarm' }) : setPinSetup(true))} />}
+
+        {hub && (
+          <>
+            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Text style={s.section}>Scenes</Text>
+              <TouchableOpacity onPress={() => navigation.navigate('HomeAutomation')}><Text style={[s.link, { paddingTop: 14 }]}>Scenes & schedules</Text></TouchableOpacity>
+            </View>
+            {scenes.length === 0
+              ? <TouchableOpacity onPress={() => navigation.navigate('HomeAutomation')} style={s.card}><Text style={s.muted}>Set up "Goodnight", "Away", or the porch light at sunset →</Text></TouchableOpacity>
+              : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                  {scenes.map((sc) => (
+                    <TouchableOpacity key={sc.id} disabled={!!runningScene || offline} onPress={() => runScene(sc)} accessibilityLabel={`Run scene ${sc.name}`}
+                      style={[s.sceneBtn, offline && { opacity: 0.5 }]}>
+                      {runningScene === sc.id ? <ActivityIndicator color={colors.primary} /> : <Ionicons name={sc.icon || 'home'} size={20} color={colors.primary} />}
+                      <Text style={s.sceneText}>{sc.name}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              )}
+          </>
+        )}
 
         {zones.length > 0 && (
           <>
@@ -499,6 +533,8 @@ const styles = (c) => StyleSheet.create({
   modeOn: { backgroundColor: c.primary, borderColor: c.primary },
   modeText: { color: c.text, fontSize: 13, fontWeight: '600' },
   toggleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 },
+  sceneBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.surface, borderRadius: 22, paddingHorizontal: 16, paddingVertical: 11, borderWidth: 1, borderColor: c.border },
+  sceneText: { color: c.text, fontWeight: '600', fontSize: 15 },
   eventRow: { flexDirection: 'row', justifyContent: 'space-between', gap: 10, paddingVertical: 7, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
   eventMsg: { color: c.text, fontSize: 14, flex: 1 },
   eventTime: { color: c.textTertiary, fontSize: 12 },

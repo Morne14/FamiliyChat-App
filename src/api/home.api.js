@@ -18,3 +18,15 @@ export const homeCreateHub = (name) => rpc('fc_home_create_hub', { p_name: name 
 export const homeDeleteHub = (hubId) => rpc('fc_home_delete_hub', { p_hub: hubId });
 export const homeUpdateDevice = (id, name, room, hidden) => rpc('fc_home_update_device', { p_device: id, p_name: name, p_room: room, p_hidden: hidden });
 export const homeCommandResult = (id) => rpc('fc_home_command_result', { p_command: id });
+
+// Scenes and schedules (they can never disarm or unlock: the server refuses)
+export const homeAutomations = () => rpc('fc_home_automations');
+export const homeSaveScene = (id, name, icon, actions) => rpc('fc_home_save_scene', { p_id: id || null, p_name: name, p_icon: icon, p_actions: actions });
+export const homeDeleteScene = (id) => rpc('fc_home_delete_scene', { p_id: id });
+export const homeRunScene = (id) => rpc('fc_home_run_scene', { p_id: id });
+export const homeSaveSchedule = (s) => rpc('fc_home_save_schedule', {
+  p_id: s.id || null, p_name: s.name, p_scene: s.sceneId || null, p_actions: s.sceneId ? [] : s.actions,
+  p_at_kind: s.atKind, p_at_time: s.atKind === 'time' ? s.atTime : null, p_offset: s.atKind === 'time' ? 0 : s.offsetMin, p_days: s.days, p_enabled: s.enabled ?? true,
+});
+export const homeToggleSchedule = (id, enabled) => rpc('fc_home_toggle_schedule', { p_id: id, p_enabled: enabled });
+export const homeDeleteSchedule = (id) => rpc('fc_home_delete_schedule', { p_id: id });
