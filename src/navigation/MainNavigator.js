@@ -38,6 +38,9 @@ import HomeScreen from '../screens/main/HomeScreen';
 import CyncTestScreen from '../screens/main/CyncTestScreen';
 import HomeAutomationScreen from '../screens/main/HomeAutomationScreen';
 import HomeHistoryScreen from '../screens/main/HomeHistoryScreen';
+import CookbookScreen from '../screens/main/CookbookScreen';
+import RecipeScreen from '../screens/main/RecipeScreen';
+import RecipeImportScreen from '../screens/main/RecipeImportScreen';
 import ArrangeChatsScreen from '../screens/main/ArrangeChatsScreen';
 import PlannerScreen from '../screens/main/PlannerScreen';
 import MoneyScreen from '../screens/main/MoneyScreen';
@@ -79,6 +82,7 @@ function TabNavigator() {
             Status: focused ? 'ellipse' : 'ellipse-outline',
             Planner: focused ? 'calendar' : 'calendar-outline',
             Money: focused ? 'wallet' : 'wallet-outline',
+            Cookbook: focused ? 'restaurant' : 'restaurant-outline',
             Home: focused ? 'shield-checkmark' : 'shield-checkmark-outline',
             Calls: focused ? 'call' : 'call-outline',
             Settings: focused ? 'settings' : 'settings-outline',
@@ -89,6 +93,7 @@ function TabNavigator() {
     >
       <Tab.Screen name="Chats" component={ChatsScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
       <Tab.Screen name="Planner" component={PlannerScreen} />
+      <Tab.Screen name="Cookbook" component={CookbookScreen} />
       <Tab.Screen name="Money" component={MoneyScreen} />
       {/* alarm, cameras, smart home: adults only (the server refuses children too) */}
       {user && !user.isChild && <Tab.Screen name="Home" component={HomeScreen} />}
@@ -221,6 +226,8 @@ export default function MainNavigator() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Tabs" component={TabNavigator} />
       <Stack.Screen name="Chat" component={ChatScreen} options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="Recipe" component={RecipeScreen} options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="RecipeImport" component={RecipeImportScreen} />
       <Stack.Screen name="Contacts" component={ContactsScreen} />
       <Stack.Screen name="NewGroup" component={NewGroupScreen} />
       <Stack.Screen name="GroupInfo" component={GroupInfoScreen} />

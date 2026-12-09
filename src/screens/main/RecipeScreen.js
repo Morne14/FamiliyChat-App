@@ -1,0 +1,403 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image, Alert, Modal, TextInput, ActivityIndicator, Linking, Vibration, Platform } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
+import { useKeepAwake } from 'expo-keep-awake';
+import * as Notifications from 'expo-notifications';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { Audio } from 'expo-av';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useTheme } from '../../contexts/ThemeContext';
+import { useAuth } from '../../contexts/AuthContext';
+import { useSignedUrl, resolveMediaUrl } from '../../utils/media';
+import { logError } from '../../utils/logger';
+import { recipeGet, recipeFavorite, recipeCooked, recipeCookedDelete, recipeToGroceries, recipeDelete, recipeUpload, recipeForget } from '../../api/cookbook.api';
+import { showIngredient, ingredientText, minutesLabel, clock, timerLabel, sections, niceQty } from '../../utils/recipe';
+
+// One recipe, made for the kitchen: the screen stays on, text grows (A+ or pinch) up to 2.5×, amounts follow the servings,
+// each step shows the ingredients it needs, timers ring even when the phone is locked.
+const MIN = 1, MAX = 2.5;
+const UNITS = [['as-written', 'As written'], ['metric', 'Metric'], ['us', 'Cups']];
+const TIMER_TAG = 'recipe-timer';
+
+function Pic({ url, style, resizeMode }) {
+  const uri = useSignedUrl(url);
+  return uri ? <Image source={{ uri }} style={style} resizeMode={resizeMode} /> : null;
+}
+
+export default function RecipeScreen({ navigation, route }) {
+  useKeepAwake();                                   // the phone stays on while a recipe is open
+  const { colors } = useTheme();
+  const { user } = useAuth();
+  const id = route.params.id;
+  const [r, setR] = useState(null);
+  const [err, setErr] = useState(null);
+  const [scale, setScale] = useState(1);
+  const [units, setUnits] = useState('as-written');
+  const [servings, setServings] = useState(null);
+  const [ticked, setTicked] = useState({});
+  const [timers, setTimers] = useState([]);         // {key, label, endsAt, notif}
+  const [, tick] = useState(0);
+  const [cook, setCook] = useState(null);           // step index in cook mode
+  const [made, setMade] = useState(null);           // "I made it" form
+  const [showCard, setShowCard] = useState(false);
+  const [sound, setSound] = useState(null);
+  const pinch = useRef(null);
+  const s = styles(colors, scale);
+
+  const load = useCallback(() => recipeGet(id).then((x) => { setR(x); setErr(null); setServings((v) => v ?? x.servings ?? null); })
+    .catch((e) => setErr(e.message || 'Could not open the recipe')), [id]);
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+  useEffect(() => {
+    AsyncStorage.multiGet(['recipe:scale', 'recipe:units']).then((kv) => {
+      const sc = parseFloat(kv[0][1]); if (sc >= MIN && sc <= MAX) setScale(sc);
+      if (kv[1][1]) setUnits(kv[1][1]);
+    }).catch(() => {});
+  }, []);
+  useEffect(() => () => { sound?.unloadAsync(); }, [sound]);
+
+  // timers: a local notification is scheduled for each, so it rings with the screen off; the screen shows the countdown
+  useEffect(() => {
+    if (!timers.length) return;
+    const t = setInterval(() => {
+      tick((n) => n + 1);
+      const now = Date.now();
+      timers.forEach((x) => { if (!x.rang && x.endsAt <= now) { x.rang = true; Vibration.vibrate([0, 600, 300, 600, 300, 600]); } });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [timers]);
+
+  const zoom = (v) => { const n = Math.round(Math.min(MAX, Math.max(MIN, v)) * 20) / 20; setScale(n); AsyncStorage.setItem('recipe:scale', String(n)).catch(() => {}); };
+  // two-finger pinch anywhere on the recipe
+  const touch = {
+    onTouchStart: (e) => { const t = e.nativeEvent.touches; if (t.length === 2) pinch.current = { d: Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY), s: scale }; },
+    onTouchMove: (e) => {
+      const t = e.nativeEvent.touches; if (t.length !== 2 || !pinch.current) return;
+      const d = Math.hypot(t[0].pageX - t[1].pageX, t[0].pageY - t[1].pageY);
+      const n = Math.round(Math.min(MAX, Math.max(MIN, pinch.current.s * (d / pinch.current.d))) * 20) / 20;
+      if (n !== scale) setScale(n);
+    },
+    onTouchEnd: () => { if (pinch.current) { AsyncStorage.setItem('recipe:scale', String(scale)).catch(() => {}); pinch.current = null; } },
+  };
+
+  if (!r) {
+    return (
+      <SafeAreaView style={[s.root, { alignItems: 'center', justifyContent: 'center' }]}>
+        {err ? <><Text style={s.p}>{err}</Text><TouchableOpacity onPress={() => navigation.goBack()}><Text style={s.link}>Go back</Text></TouchableOpacity></>
+          : <ActivityIndicator color={colors.primary} />}
+      </SafeAreaView>
+    );
+  }
+
+  const factor = r.servings && servings ? servings / r.servings : 1;
+  const setUnit = (u) => { setUnits(u); AsyncStorage.setItem('recipe:units', u).catch(() => {}); };
+  const amount = (ing) => { const x = showIngredient(ing, factor, units); return [x.approx ? `≈${x.qty}` : x.qty, x.unit].filter(Boolean).join(' '); };
+
+  const startTimer = async (stepIdx, sec) => {
+    const key = `${stepIdx}-${Date.now()}`;
+    const label = `${r.title}: ${timerLabel(r.steps[stepIdx].text, stepIdx + 1)}`;
+    let notif = null;
+    try {
+      notif = await Notifications.scheduleNotificationAsync({
+        content: { title: '⏰ Timer done', body: label, sound: 'default', data: { type: TIMER_TAG, recipeId: id } },
+        trigger: Platform.OS === 'android' ? { seconds: sec, channelId: 'default' } : { seconds: sec },
+      });
+    } catch (e) { logError('RecipeScreen timer', e); }
+    setTimers((t) => [...t, { key, label: timerLabel(r.steps[stepIdx].text, stepIdx + 1), endsAt: Date.now() + sec * 1000, notif }]);
+  };
+  const stopTimer = (x) => {
+    if (x.notif) Notifications.cancelScheduledNotificationAsync(x.notif).catch(() => {});
+    setTimers((t) => t.filter((y) => y.key !== x.key));
+  };
+
+  const toggleFav = async () => { setR({ ...r, favorite: !r.favorite }); try { await recipeFavorite(id, !r.favorite); } catch { setR(r); } };
+  const groceries = () => Alert.alert('Add to Groceries?', `The ingredients for ${servings || r.servings || ''} ${servings || r.servings ? 'servings ' : ''}go on the family Groceries list in the Planner.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Add', onPress: async () => {
+      try { const x = await recipeToGroceries([{ id, servings: servings || undefined }]);
+        Alert.alert('Groceries', `${x.added} added${x.alreadyThere ? `, ${x.alreadyThere} already on the list` : ''}.`); }
+      catch (e) { Alert.alert('Could not add', e.message); }
+    } },
+  ]);
+  const share = () => navigation.navigate('ShareToChat', { share: { type: 'text', uris: [],
+    text: `🍳 ${r.title}${r.by ? ` (from ${r.by})` : ''}\n\n${r.ingredients.map((i) => `• ${ingredientText(i, factor, units)}`).join('\n')}\n\nFull recipe in Cookbook 📖` } });
+  const more = () => Alert.alert(r.title, undefined, [
+    { text: 'Edit', onPress: () => navigation.navigate('RecipeImport', { id }) },
+    { text: 'Delete', style: 'destructive', onPress: () => Alert.alert('Delete this recipe?', 'It is removed for the whole family. This can’t be undone.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Delete', style: 'destructive', onPress: async () => { try { await recipeDelete(id); recipeForget(id); navigation.goBack(); } catch (e) { Alert.alert('Could not delete', e.message); } } }]) },
+    { text: 'Cancel', style: 'cancel' },
+  ]);
+  const playVoice = async () => {
+    try {
+      if (sound) { await sound.unloadAsync(); setSound(null); return; }
+      const url = await resolveMediaUrl(r.voiceNoteUrl);
+      const { sound: snd } = await Audio.Sound.createAsync({ uri: url }, { shouldPlay: true });
+      snd.setOnPlaybackStatusUpdate((st) => { if (st.didJustFinish) { snd.unloadAsync(); setSound(null); } });
+      setSound(snd);
+    } catch (e) { Alert.alert('Voice note', e.message); }
+  };
+
+  const stepIngredients = (st) => (st.ingredientRefs || []).map((i) => r.ingredients[i]).filter(Boolean);
+  const totalMin = (r.prepMin || 0) + (r.cookMin || 0);
+  const now = Date.now();
+
+  return (
+    <SafeAreaView style={s.root} edges={['top']}>
+      <View style={s.header}>
+        <TouchableOpacity onPress={() => navigation.goBack()} hitSlop={10}><Ionicons name="arrow-back" size={24} color={colors.text} /></TouchableOpacity>
+        <View style={{ flex: 1 }} />
+        <TouchableOpacity onPress={() => zoom(scale - 0.25)} style={s.hBtn} accessibilityLabel="Smaller text"><Text style={s.aSmall}>A−</Text></TouchableOpacity>
+        <TouchableOpacity onPress={() => zoom(scale + 0.25)} style={s.hBtn} accessibilityLabel="Bigger text"><Text style={s.aBig}>A+</Text></TouchableOpacity>
+        <TouchableOpacity onPress={toggleFav} style={s.hBtn}><Ionicons name={r.favorite ? 'heart' : 'heart-outline'} size={24} color={r.favorite ? '#e0245e' : colors.text} /></TouchableOpacity>
+        <TouchableOpacity onPress={share} style={s.hBtn}><Ionicons name="share-social-outline" size={22} color={colors.text} /></TouchableOpacity>
+        {r.canEdit && <TouchableOpacity onPress={more} style={s.hBtn}><Ionicons name="ellipsis-vertical" size={22} color={colors.text} /></TouchableOpacity>}
+      </View>
+      <View style={s.awake}><Ionicons name="sunny-outline" size={13} color={colors.textTertiary} /><Text style={s.awakeText}>Screen stays on · text {Math.round(scale * 100)}%{r.offline ? ' · offline copy' : ''}</Text></View>
+
+      {timers.length > 0 && (
+        <View style={s.timerBar}>
+          {timers.map((x) => {
+            const left = Math.max(0, (x.endsAt - now) / 1000);
+            return (
+              <TouchableOpacity key={x.key} style={[s.timer, left === 0 && s.timerDone]} onPress={() => stopTimer(x)}>
+                <Text style={s.timerText}>{x.label} {left ? clock(left) : 'DONE'}</Text>
+                <Ionicons name="close" size={16} color="#fff" />
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      )}
+
+      <ScrollView contentContainerStyle={{ paddingBottom: 100 }} {...touch}>
+        {r.photoUrl && <Pic url={r.photoUrl} style={s.hero} resizeMode="cover" />}
+        <View style={s.body}>
+          <Text style={s.title}>{r.title}</Text>
+          <Text style={s.meta}>
+            {[r.by && `Added by ${r.by}`, totalMin ? minutesLabel(totalMin) : null, r.rating ? `★ ${r.rating}` : null, r.cooked ? `made ${r.cooked}×` : null].filter(Boolean).join(' · ')}
+          </Text>
+          {!!r.description && <Text style={s.p}>{r.description}</Text>}
+
+          {(r.story || r.voiceNoteUrl || r.originalPhotoUrl) && (
+            <View style={s.story}>
+              <Text style={s.storyTitle}>The story</Text>
+              {!!r.story && <Text style={s.p}>{r.story}</Text>}
+              <View style={{ flexDirection: 'row', gap: 10, flexWrap: 'wrap' }}>
+                {r.voiceNoteUrl && <TouchableOpacity style={s.pill} onPress={playVoice}><Ionicons name={sound ? 'stop' : 'play'} size={16} color={colors.primary} /><Text style={s.pillText}>{sound ? 'Stop' : 'Voice note'}</Text></TouchableOpacity>}
+                {r.originalPhotoUrl && <TouchableOpacity style={s.pill} onPress={() => setShowCard(true)}><Ionicons name="document-text-outline" size={16} color={colors.primary} /><Text style={s.pillText}>Original card</Text></TouchableOpacity>}
+              </View>
+            </View>
+          )}
+
+          <View style={s.controls}>
+            {r.servings ? (
+              <View style={s.servings}>
+                <TouchableOpacity onPress={() => setServings(Math.max(1, (servings || r.servings) - 1))} style={s.round}><Ionicons name="remove" size={20} color={colors.text} /></TouchableOpacity>
+                <Text style={s.servText}>{niceQty(servings || r.servings)} servings</Text>
+                <TouchableOpacity onPress={() => setServings((servings || r.servings) + 1)} style={s.round}><Ionicons name="add" size={20} color={colors.text} /></TouchableOpacity>
+              </View>
+            ) : <View />}
+            <View style={s.unitRow}>
+              {UNITS.map(([k, label]) => (
+                <TouchableOpacity key={k} onPress={() => setUnit(k)} style={[s.unit, units === k && s.unitOn]}><Text style={[s.unitText, units === k && { color: '#fff' }]}>{label}</Text></TouchableOpacity>
+              ))}
+            </View>
+          </View>
+
+          <Text style={s.h2}>Ingredients</Text>
+          {sections(r.ingredients).map((g) => (
+            <View key={g.name || '-'}>
+              {!!g.name && <Text style={s.h3}>{g.name}</Text>}
+              {g.items.map((ing) => (
+                <TouchableOpacity key={ing.idx} style={s.ingRow} onPress={() => setTicked((t) => ({ ...t, [ing.idx]: !t[ing.idx] }))}>
+                  <Ionicons name={ticked[ing.idx] ? 'checkbox' : 'square-outline'} size={22 * scale} color={ticked[ing.idx] ? colors.primary : colors.textTertiary} />
+                  <Text style={[s.ing, ticked[ing.idx] && s.done]}>
+                    <Text style={s.qty}>{amount(ing)} </Text>{ing.item}{ing.note ? <Text style={s.note}>, {ing.note}</Text> : null}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          ))}
+          {units !== 'as-written' && <Text style={s.small}>≈ converted amounts are approximate.</Text>}
+
+          <View style={s.stepsHead}>
+            <Text style={s.h2}>Steps</Text>
+            {r.steps.length > 0 && <TouchableOpacity style={s.cookBtn} onPress={() => setCook(0)}><Ionicons name="flame" size={18} color="#fff" /><Text style={s.cookText}>Cook mode</Text></TouchableOpacity>}
+          </View>
+          {r.steps.map((st, i) => (
+            <View key={i} style={s.step}>
+              <Text style={s.stepNo}>{i + 1}</Text>
+              <View style={{ flex: 1, gap: 6 }}>
+                {stepIngredients(st).length > 0 && (
+                  <Text style={s.stepIng}>{stepIngredients(st).map((ing) => `${amount(ing)} ${ing.item}`.trim()).join(' · ')}</Text>
+                )}
+                <Text style={s.p}>{st.text}</Text>
+                {st.timerSec ? (
+                  <TouchableOpacity style={s.timerBtn} onPress={() => startTimer(i, st.timerSec)}>
+                    <Ionicons name="timer-outline" size={18} color={colors.primary} /><Text style={s.pillText}>Start {clock(st.timerSec)} timer</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </View>
+          ))}
+
+          <View style={s.actions}>
+            <TouchableOpacity style={s.action} onPress={() => setMade({ rating: 0, note: '', photo: null, saving: false })}><Ionicons name="checkmark-circle-outline" size={22} color={colors.primary} /><Text style={s.pillText}>I made it</Text></TouchableOpacity>
+            <TouchableOpacity style={s.action} onPress={groceries}><Ionicons name="cart-outline" size={22} color={colors.primary} /><Text style={s.pillText}>Add to Groceries</Text></TouchableOpacity>
+          </View>
+          {r.sourceUrl && <TouchableOpacity onPress={() => Linking.openURL(r.sourceUrl)}><Text style={s.small} numberOfLines={1}>Source: {r.sourceUrl}</Text></TouchableOpacity>}
+
+          {r.log?.length > 0 && <Text style={s.h2}>Family notes</Text>}
+          {(r.log || []).map((l) => (
+            <View key={l.id} style={s.logRow}>
+              {l.photoUrl && <Pic url={l.photoUrl} style={s.logPic} resizeMode="cover" />}
+              <View style={{ flex: 1 }}>
+                <Text style={s.logBy}>{l.by}{l.rating ? ` · ${'★'.repeat(l.rating)}` : ''} · {new Date(l.at).toLocaleDateString()}</Text>
+                {!!l.note && <Text style={s.p}>{l.note}</Text>}
+              </View>
+              {l.byId === user?.id && <TouchableOpacity onPress={async () => { await recipeCookedDelete(l.id).catch(() => {}); load(); }} hitSlop={8}><Ionicons name="trash-outline" size={18} color={colors.textTertiary} /></TouchableOpacity>}
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+
+      {/* cook mode: one big step at a time */}
+      <Modal visible={cook !== null} animationType="slide" onRequestClose={() => setCook(null)}>
+        {cook !== null && (
+          <SafeAreaView style={[s.root, { padding: 20 }]}>
+            <View style={s.header}>
+              <Text style={s.cookCount}>Step {cook + 1} of {r.steps.length}</Text>
+              <View style={{ flex: 1 }} />
+              <TouchableOpacity onPress={() => zoom(scale - 0.25)} style={s.hBtn}><Text style={s.aSmall}>A−</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => zoom(scale + 0.25)} style={s.hBtn}><Text style={s.aBig}>A+</Text></TouchableOpacity>
+              <TouchableOpacity onPress={() => setCook(null)} style={s.hBtn}><Ionicons name="close" size={28} color={colors.text} /></TouchableOpacity>
+            </View>
+            {timers.length > 0 && <Text style={s.small}>{timers.map((x) => `${x.label} ${Math.max(0, x.endsAt - now) ? clock((x.endsAt - now) / 1000) : 'DONE'}`).join('   ')}</Text>}
+            <ScrollView contentContainerStyle={{ paddingVertical: 20, gap: 18 }} {...touch}>
+              {stepIngredients(r.steps[cook]).map((ing, k) => (
+                <Text key={k} style={s.cookIng}><Text style={s.qty}>{amount(ing)} </Text>{ing.item}</Text>
+              ))}
+              <Text style={s.cookStep}>{r.steps[cook].text}</Text>
+              {r.steps[cook].timerSec ? (
+                <TouchableOpacity style={[s.timerBtn, { alignSelf: 'flex-start' }]} onPress={() => startTimer(cook, r.steps[cook].timerSec)}>
+                  <Ionicons name="timer-outline" size={22} color={colors.primary} /><Text style={[s.pillText, { fontSize: 18 }]}>Start {clock(r.steps[cook].timerSec)} timer</Text>
+                </TouchableOpacity>
+              ) : null}
+            </ScrollView>
+            <View style={{ flexDirection: 'row', gap: 12 }}>
+              <TouchableOpacity style={[s.navBtn, s.navAlt, cook === 0 && { opacity: 0.4 }]} disabled={cook === 0} onPress={() => setCook(cook - 1)}><Text style={[s.navText, { color: colors.primary }]}>Back</Text></TouchableOpacity>
+              <TouchableOpacity style={s.navBtn} onPress={() => (cook + 1 < r.steps.length ? setCook(cook + 1) : setCook(null))}>
+                <Text style={s.navText}>{cook + 1 < r.steps.length ? 'Next' : 'Done'}</Text>
+              </TouchableOpacity>
+            </View>
+          </SafeAreaView>
+        )}
+      </Modal>
+
+      {/* original card, full screen */}
+      <Modal visible={showCard} onRequestClose={() => setShowCard(false)} animationType="fade">
+        <View style={{ flex: 1, backgroundColor: '#000' }}>
+          <Pic url={r.originalPhotoUrl} style={{ flex: 1 }} resizeMode="contain" />
+          <TouchableOpacity onPress={() => setShowCard(false)} style={{ position: 'absolute', top: 40, right: 20 }}><Ionicons name="close" size={32} color="#fff" /></TouchableOpacity>
+        </View>
+      </Modal>
+
+      {/* I made it */}
+      <Modal visible={!!made} transparent animationType="slide" onRequestClose={() => setMade(null)}>
+        <View style={s.sheetWrap}>
+          {made && (
+            <View style={s.sheet}>
+              <Text style={s.h2}>How did it turn out?</Text>
+              <View style={{ flexDirection: 'row', gap: 8, marginVertical: 8 }}>
+                {[1, 2, 3, 4, 5].map((n) => (
+                  <TouchableOpacity key={n} onPress={() => setMade({ ...made, rating: n })}><Ionicons name={n <= made.rating ? 'star' : 'star-outline'} size={34} color="#F5A623" /></TouchableOpacity>
+                ))}
+              </View>
+              <TextInput style={s.input} value={made.note} onChangeText={(t) => setMade({ ...made, note: t })} multiline placeholder="Notes for next time (less salt, doubled the garlic…)" placeholderTextColor={colors.textTertiary} />
+              <TouchableOpacity style={s.pill} onPress={async () => {
+                const p = await ImagePicker.requestCameraPermissionsAsync(); if (!p.granted) return;
+                const res = await ImagePicker.launchCameraAsync({ quality: 0.8 }); if (res.canceled || !res.assets?.[0]) return;
+                const small = await ImageManipulator.manipulateAsync(res.assets[0].uri, [{ resize: { width: 1200 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG });
+                setMade((m) => ({ ...m, photo: small.uri }));
+              }}><Ionicons name="camera-outline" size={18} color={colors.primary} /><Text style={s.pillText}>{made.photo ? 'Photo added ✓' : 'Add a photo'}</Text></TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 14 }}>
+                <TouchableOpacity style={[s.navBtn, s.navAlt]} onPress={() => setMade(null)}><Text style={[s.navText, { color: colors.primary }]}>Cancel</Text></TouchableOpacity>
+                <TouchableOpacity style={s.navBtn} disabled={made.saving} onPress={async () => {
+                  setMade({ ...made, saving: true });
+                  try {
+                    const photo = made.photo ? (await recipeUpload(made.photo, 'image/jpeg')).url : null;
+                    await recipeCooked(id, made.rating, made.note.trim(), photo);
+                    setMade(null); load();
+                  } catch (e) { setMade({ ...made, saving: false }); Alert.alert('Could not save', e.message); }
+                }}>{made.saving ? <ActivityIndicator color="#fff" /> : <Text style={s.navText}>Save</Text>}</TouchableOpacity>
+              </View>
+            </View>
+          )}
+        </View>
+      </Modal>
+    </SafeAreaView>
+  );
+}
+
+const styles = (c, k) => StyleSheet.create({
+  root: { flex: 1, backgroundColor: c.background },
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 6, gap: 2 },
+  hBtn: { padding: 8 },
+  aSmall: { color: c.text, fontSize: 15, fontWeight: '700' },
+  aBig: { color: c.text, fontSize: 21, fontWeight: '700' },
+  awake: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingBottom: 4 },
+  awakeText: { color: c.textTertiary, fontSize: 11 },
+  timerBar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingBottom: 6 },
+  timer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.primary, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
+  timerDone: { backgroundColor: c.error },
+  timerText: { color: '#fff', fontWeight: '700', fontSize: 14 * Math.min(k, 1.4), fontVariant: ['tabular-nums'] },
+  hero: { width: '100%', aspectRatio: 1.6, backgroundColor: c.surface },
+  body: { padding: 16, gap: 8 },
+  title: { color: c.text, fontSize: 26 * k, fontWeight: '800', lineHeight: 32 * k },
+  meta: { color: c.textSecondary, fontSize: 13 * k },
+  p: { color: c.text, fontSize: 16 * k, lineHeight: 24 * k },
+  small: { color: c.textTertiary, fontSize: 12 * k, marginTop: 4 },
+  link: { color: c.primary, fontWeight: '700', marginTop: 10 },
+  story: { backgroundColor: c.surface, borderRadius: 12, padding: 12, gap: 8, marginTop: 6 },
+  storyTitle: { color: c.textSecondary, fontWeight: '800', fontSize: 12 * k, letterSpacing: 1, textTransform: 'uppercase' },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.primary, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 6, alignSelf: 'flex-start' },
+  pillText: { color: c.primary, fontWeight: '700', fontSize: 14 * Math.min(k, 1.5) },
+  controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 10 },
+  servings: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  round: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
+  servText: { color: c.text, fontWeight: '700', fontSize: 15 * Math.min(k, 1.5) },
+  unitRow: { flexDirection: 'row', backgroundColor: c.surface, borderRadius: 10, padding: 3 },
+  unit: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
+  unitOn: { backgroundColor: c.primary },
+  unitText: { color: c.text, fontSize: 12, fontWeight: '600' },
+  h2: { color: c.text, fontSize: 20 * k, fontWeight: '800', marginTop: 16 },
+  h3: { color: c.textSecondary, fontSize: 14 * k, fontWeight: '700', marginTop: 8 },
+  ingRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 5 },
+  ing: { color: c.text, fontSize: 17 * k, lineHeight: 24 * k, flex: 1 },
+  qty: { fontWeight: '800' },
+  note: { color: c.textSecondary },
+  done: { color: c.textTertiary, textDecorationLine: 'line-through' },
+  stepsHead: { flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' },
+  cookBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: '#E8590C', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 8 },
+  cookText: { color: '#fff', fontWeight: '800' },
+  step: { flexDirection: 'row', gap: 12, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: c.border },
+  stepNo: { color: c.primary, fontSize: 20 * k, fontWeight: '800', width: 26 * k },
+  stepIng: { color: c.primary, fontSize: 14 * k, fontWeight: '700', lineHeight: 20 * k },
+  timerBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.surface, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 7, alignSelf: 'flex-start' },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 18 },
+  action: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.surface, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12 },
+  logRow: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', paddingVertical: 8 },
+  logPic: { width: 64, height: 64, borderRadius: 8 },
+  logBy: { color: c.textSecondary, fontWeight: '700', fontSize: 13 * k },
+  cookCount: { color: c.textSecondary, fontSize: 16, fontWeight: '700' },
+  cookIng: { color: c.primary, fontSize: 22 * k, lineHeight: 30 * k },
+  cookStep: { color: c.text, fontSize: 26 * k, lineHeight: 38 * k, fontWeight: '500' },
+  navBtn: { flex: 1, backgroundColor: c.primary, borderRadius: 14, paddingVertical: 16, alignItems: 'center' },
+  navAlt: { backgroundColor: 'transparent', borderWidth: 2, borderColor: c.primary },
+  navText: { color: '#fff', fontSize: 18, fontWeight: '800' },
+  sheetWrap: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(0,0,0,0.4)' },
+  sheet: { backgroundColor: c.background, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 18, paddingBottom: 30, gap: 8 },
+  input: { backgroundColor: c.surface, color: c.text, borderRadius: 10, padding: 12, fontSize: 15, minHeight: 70, textAlignVertical: 'top' },
+});
