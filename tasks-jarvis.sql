@@ -116,6 +116,17 @@ BEGIN
     END LOOP;
   END IF;
 
+  -- tonight's dinner from the meal plan (meal-plan.sql)
+  IF to_regclass('familychat."MealPlan"') IS NOT NULL THEN
+    FOR e IN EXECUTE $m$SELECT familychat.meal_json(m) FROM familychat."MealPlan" m WHERE m.day = $1 AND m.slot = 'dinner' ORDER BY m."createdAt"$m$
+             USING (now() AT TIME ZONE v_tz)::date LOOP
+      v_lines := v_lines || (E'
+🍽 Tonight · ' || (e->>'title') || coalesce(' (' || CASE WHEN (e->>'totalMin')::int >= 60
+        THEN ((e->>'totalMin')::int / 60) || ' h' || CASE WHEN (e->>'totalMin')::int % 60 > 0 THEN ' ' || ((e->>'totalMin')::int % 60) || ' min' ELSE '' END
+        ELSE (e->>'totalMin') || ' min' END || ')', ''));
+    END LOOP;
+  END IF;
+
   BEGIN v_view := public.fc_tasks_view('mine', NULL, NULL); EXCEPTION WHEN OTHERS THEN v_view := '{}'; END;
   n := jsonb_array_length(coalesce(v_view->'sections'->'today', '[]'));
   IF n > 0 THEN

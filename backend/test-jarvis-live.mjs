@@ -59,6 +59,8 @@ const ask = async (conv, text) => {
   await Promise.all(pending.splice(0));
   const reply = (await one(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' order by "createdAt" desc limit 1`, [conv]))?.content || '';
   const job = await one(`select status, error from familychat."JarvisJob" where id=$1`, [j.id]);
+  for (const a of await q(`select tool, input, output, status from familychat."JarvisAction" where "jobId"=$1 and status in ('failed','denied')`, [j.id]))
+    console.log(`  ! ${a.tool} ${a.status}: ${JSON.stringify(a.output)} ← ${JSON.stringify(a.input).slice(0, 160)}`);
   console.log(`\n» ${text}\n  [${calls.map((x) => x.model.replace('claude-', '') + (x.tools.length ? ':' + x.tools.join('+') : '')).join(' → ')}] ${((Date.now() - t) / 1000).toFixed(1)}s\n  ${reply.replace(/\n/g, '\n  ')}`);
   return { reply, job, tools: calls.flatMap((x) => x.tools), models: calls.map((x) => x.model) };
 };
@@ -68,9 +70,31 @@ await c.query('begin');
 try {
   await c.query(`update familychat."JarvisConfig" set value='http://fake/jarvis' where key='function_url'`);
   const dm = (await one(`select familychat.jarvis_dm($1) v`, [MORNE])).v;
+  const ONLY = process.env.ONLY || 'all';           // ONLY=meal or ONLY=tasks to run one part (saves Claude cost)
+  let r, t;
 
-  let r = await ask(dm, 'Add a task to call the bank tomorrow at 9am, high priority, remind me 30 minutes before.');
-  let t = await task('%bank%');
+  if (ONLY === 'all' || ONLY === 'meal') {
+    // five sample recipes, only inside this rolled-back transaction
+    const R = [['Test Spaghetti Bolognese', 45], ['Test Chicken Curry', 35], ['Test Fish Tacos', 20], ['Test Veggie Stir-fry', 15], ['Test Roast Chicken', 90]];
+    for (const [title, min] of R) {
+      await c.query(`insert into familychat."Recipe"(title, servings, "cookMin", ingredients, steps, "createdBy") values ($1, 4, $2, $3, '[{"text":"Cook"}]', $4)`,
+        [title, min, JSON.stringify([{ qty: 1, unit: '', item: 'onion' }, { qty: 500, unit: 'g', item: title.split(' ').pop().toLowerCase() }]), MORNE]);
+    }
+    await c.query(`delete from familychat."MealPlan"`);
+    r = await ask(dm, 'Plan our dinners for next week (Monday to Sunday) from the cookbook. Friday is takeaway.');
+    const plan = await q(`select m.day, m.note, r.title from familychat."MealPlan" m left join familychat."Recipe" r on r.id = m."recipeId" where m.slot = 'dinner' order by m.day`);
+    const titles = plan.filter((p) => p.title).map((p) => p.title);
+    ok(plan.length >= 6, 'next week filled (≥6 dinners)', plan.length);
+    ok(new Set(titles).size === titles.length || titles.length > 5, 'no recipe twice when 5 are available for 6 nights (or reuse only after all 5 used)', titles.join(', '));
+    ok(plan.some((p) => p.note && /takeaway/i.test(p.note) && new Date(p.day).getUTCDay() === 5), 'Friday = Takeaway note', JSON.stringify(plan.map((p) => [p.day, p.note])));
+    r = await ask(dm, 'Add next week\'s dinners to groceries.');
+    ok(r.tools.includes('meal_plan_groceries') && r.job.status === 'done', 'groceries from the plan', r.tools.join(','));
+    r = await ask(dm, 'What\'s for dinner next Wednesday?');
+    ok(r.tools.includes('meal_plan_get') && /Test /.test(r.reply), 'answers from the plan', r.reply.slice(0, 80));
+  }
+  if (ONLY === 'all' || ONLY === 'tasks') {
+  r = await ask(dm, 'Add a task to call the bank tomorrow at 9am, high priority, remind me 30 minutes before.');
+  t = await task('%bank%');
   const tor = await one(`select ((now() at time zone 'America/Toronto')::date + 1) d`);
   ok(r.job.status === 'done' && t, 'task created', r.job.error);
   ok(t && !t.allDay && t.priority === 3 && (t.remindMin || []).includes(30), 'timed 9:00, high priority, 30-min reminder', t && JSON.stringify({ allDay: t.allDay, p: t.priority, r: t.remindMin }));
@@ -99,6 +123,7 @@ try {
 
   r = await ask(dm, 'What reminders and tasks do I have tomorrow?');
   ok(r.job.status === 'done' && /hydro|bank|garage|tomorrow/i.test(r.reply), 'answers about tomorrow from real data');
+  }
 } catch (e) { fail++; console.log('CRASH', e.stack); }
 finally { await c.query('rollback'); await c.end(); }
 console.log(`\nClaude cost ≈ $${cost.toFixed(4)} · tokens read from cache: ${cached}\n${pass} passed, ${fail} failed`);

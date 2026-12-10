@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { recipeList, recipeGet, recipeSave, recipeDelete, recipeFavorite, recipeToGroceries, recipeUpload, recipeImportUrl, recipeImportText, recipeImportPhoto } from '../api/cookbook.api';
 import { useSignedUrl } from '../utils/media';
+import MealWeek from './MealWeek';
 import { compressImage } from '../utils/imageCompress';
 import { showIngredient, minutesLabel, clock, timerLabel, sections, niceQty, parseIngredient, ingredientLine, timerFrom } from '../utils/recipe';
 
@@ -23,16 +24,22 @@ const beep = () => {
 };
 
 export default function Cookbook({ onClose }) {
-  const [view, setView] = useState({ kind: 'list' });   // list | recipe {id} | edit {id?, draft?}
+  const [view, setView] = useState(() => ({ kind: localStorage.getItem('cookbook:tab') === 'week' ? 'week' : 'list' }));   // list | week | recipe {id} | edit {id?, draft?}
+  const [back, setBack] = useState('list');             // where "back" from a recipe goes
+  const tab = (k) => { localStorage.setItem('cookbook:tab', k); setBack(k); setView({ kind: k }); };
   useEffect(() => {
-    const k = (e) => { if (e.key === 'Escape') (view.kind === 'list' ? onClose() : setView({ kind: 'list' })); };
+    const k = (e) => { if (e.key === 'Escape') (view.kind === 'list' || view.kind === 'week' ? onClose() : setView({ kind: back })); };
     window.addEventListener('keydown', k); return () => window.removeEventListener('keydown', k);
-  }, [view, onClose]);
+  }, [view, onClose, back]);
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" style={{ width: 900, height: '88vh' }} onClick={(e) => e.stopPropagation()}>
-        {view.kind === 'list' && <List onOpen={(id) => setView({ kind: 'recipe', id })} onAdd={() => setView({ kind: 'edit' })} onClose={onClose} />}
-        {view.kind === 'recipe' && <Recipe id={view.id} onBack={() => setView({ kind: 'list' })} onEdit={(id) => setView({ kind: 'edit', id })} />}
+        {view.kind === 'list' && <List onOpen={(id) => setView({ kind: 'recipe', id })} onAdd={() => setView({ kind: 'edit' })} onClose={onClose} onWeek={() => tab('week')} />}
+        {view.kind === 'week' && <>
+          <Head title="📅 Meal plan" onClose={onClose}><button style={ghost} onClick={() => tab('list')}>🍳 Recipes</button></Head>
+          <MealWeek onOpen={(id) => setView({ kind: 'recipe', id })} />
+        </>}
+        {view.kind === 'recipe' && <Recipe id={view.id} onBack={() => setView({ kind: back })} onEdit={(id) => setView({ kind: 'edit', id })} />}
         {view.kind === 'edit' && <Edit id={view.id} onBack={() => setView(view.id ? { kind: 'recipe', id: view.id } : { kind: 'list' })} onSaved={(id) => setView({ kind: 'recipe', id })} />}
       </div>
     </div>
@@ -50,7 +57,7 @@ function Head({ title, children, onBack, onClose }) {
   );
 }
 
-function List({ onOpen, onAdd, onClose }) {
+function List({ onOpen, onAdd, onClose, onWeek }) {
   const [search, setSearch] = useState('');
   const [tag, setTag] = useState(null);
   const [fav, setFav] = useState(false);
@@ -63,7 +70,7 @@ function List({ onOpen, onAdd, onClose }) {
   const recipes = data?.recipes || [];
   return (
     <>
-      <Head title={`🍳 Cookbook${data ? ` · ${data.total}` : ''}`} onClose={onClose}><button style={btn} onClick={onAdd}>＋ Add recipe</button></Head>
+      <Head title={`🍳 Cookbook${data ? ` · ${data.total}` : ''}`} onClose={onClose}><button style={ghost} onClick={onWeek}>📅 This week</button><button style={btn} onClick={onAdd}>＋ Add recipe</button></Head>
       <div style={{ padding: '0 16px' }}>
         <input style={input} placeholder="Search recipes or ingredients" value={search} onChange={(e) => setSearch(e.target.value)} autoFocus />
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '10px 0' }}>
