@@ -132,9 +132,9 @@ async function handle(jobId: number) {
 
   const allowed = new Set<string>(ctx.tools.map((t: any) => t.tool));
   const tools: any[] = [...allowed].filter((n) => SCHEMAS[n]).map((n) => ({ name: n, ...SCHEMAS[n] }));
-  if (allowed.has("web_search")) tools.push({ type: "web_search_20250305", name: "web_search", max_uses: 3 });
-
   const model = pickModel(ctx, question);
+  // newest web search (filters results before they reach the model) needs Sonnet; Haiku keeps the basic version
+  if (allowed.has("web_search")) tools.push({ type: model === SMART ? "web_search_20260209" : "web_search_20250305", name: "web_search", max_uses: 3 });
   const messages: any[] = [{ role: "user", content: `Recent chat (oldest first):\n${chatHistory(ctx)}\n\n---\n${ctx.user.name} asks: ${question}${replied}` }];
   let tin = 0, tout = 0, searches = 0, reply = "", stuck = true;
   const pendingIds: string[] = [];          // actions waiting for Approve, created in THIS job

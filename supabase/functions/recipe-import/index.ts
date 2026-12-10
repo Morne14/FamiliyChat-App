@@ -43,7 +43,7 @@ async function get(url: URL, ua = UA, maxBytes = 3_000_000): Promise<{ text: str
     const res = await fetch(cur, { headers: { "User-Agent": ua, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-CA,en;q=0.9" },
       redirect: "manual", signal: AbortSignal.timeout(12000) });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) { cur = safeUrl(new URL(res.headers.get("location")!, cur).toString()); continue; }
-    if (!res.ok) throw new UserError(res.status === 403 || res.status === 429 ? "That site blocks automatic reading." : `The site answered ${res.status}`, true);
+    if (!res.ok) throw new UserError(res.status === 403 || res.status === 429 ? "That site blocks apps from reading it. Copy the recipe text and paste it here, or screenshot it and add it as a photo." : `The site answered ${res.status}`, true);
     const buf = new Uint8Array(await res.arrayBuffer());
     return { text: new TextDecoder().decode(buf.slice(0, maxBytes)), finalUrl: cur.toString() };
   }

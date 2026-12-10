@@ -48,9 +48,9 @@ try {
   }
 
   console.log('Page without recipe data (Claude reads it)');
-  let r = await call({ url: 'https://en.wikibooks.org/wiki/Cookbook:Pancake' });
+  let r = await call({ url: 'https://en.wikibooks.org/wiki/Cookbook:Banana_Bread_I' });
   console.log('    ', show(r));
-  ok(r.recipe && shape(r.recipe) && r.via === 'claude' && r._ms < 20000, 'Wikibooks pancake page → recipe via Claude', show(r));
+  ok(r.recipe && shape(r.recipe) && r.via === 'claude' && r._ms < 20000, 'Wikibooks recipe page → recipe via Claude', show(r));
 
   console.log('Pasted Instagram caption');
   r = await call({ url: 'https://www.instagram.com/p/C0abcdefghi/', text: 'Easiest banana bread 🍌\n3 ripe bananas\n1/3 cup melted butter\n3/4 cup sugar\n1 egg\n1 tsp vanilla\n1 tsp baking soda\npinch of salt\n1 1/2 cups flour\nMash bananas, mix in butter. Add sugar, egg, vanilla. Stir in soda, salt, flour. Bake at 350F for 60 minutes. #baking #bananabread' });
