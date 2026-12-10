@@ -474,9 +474,9 @@ BEGIN
   SELECT * INTO a FROM "JarvisAction" WHERE id = p_action_id AND "userId" = v_me FOR UPDATE;
   IF NOT FOUND THEN RAISE EXCEPTION 'Action not found'; END IF;
   IF a.status <> 'pending' THEN RETURN jsonb_build_object('status', a.status); END IF;
-  IF a."createdAt" < now() - interval '10 minutes' THEN
+  IF now() > coalesce(a."expiresAt", a."createdAt" + interval '10 minutes') THEN
     UPDATE "JarvisAction" SET status = 'expired', "decidedAt" = now() WHERE id = a.id;
-    PERFORM familychat.jarvis_post(a."conversationId", 'That request expired (10 minutes). Ask me again if you still want it.');
+    PERFORM familychat.jarvis_post(a."conversationId", 'That request expired. Ask me again if you still want it.');
     RETURN jsonb_build_object('status', 'expired');
   END IF;
   IF NOT p_approve THEN
@@ -497,6 +497,8 @@ BEGIN
                           WHEN 'home_arm' THEN 'Sent: arming the alarm (' || CASE a.input->>'action' WHEN 'arm_away' THEN 'away' ELSE 'stay' END || ')' || CASE WHEN jsonb_array_length(coalesce(a.input->'bypass', '[]')) > 0 THEN ', bypassing ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(a.input->'bypass') x) ELSE '' END || '. If a door is open it won''t arm; the Home tab will say.'
                           WHEN 'home_run_scene' THEN 'Sent: scene "' || coalesce(v_out->>'scene', a.input->>'scene') || '"' ||
                             CASE WHEN jsonb_array_length(coalesce(v_out->'skipped', '[]')) > 0 THEN ' (skipped: ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(v_out->'skipped') x) || ')' ELSE '' END || '.'
+                          WHEN 'clear_overdue' THEN 'Done: moved ' || coalesce(v_out->>'moved', '0') || ' task' || CASE WHEN v_out->>'moved' = '1' THEN '' ELSE 's' END || ' to ' || coalesce(a.input->>'to', 'today') || '.'
+                          WHEN 'create_task' THEN 'Done: added "' || coalesce(a.input->>'title', 'the task') || '" to your tasks.'
                           ELSE 'Done.' END;
   EXCEPTION WHEN OTHERS THEN
     UPDATE "JarvisAction" SET status = 'failed', output = jsonb_build_object('error', SQLERRM), "decidedAt" = now() WHERE id = a.id;
@@ -512,7 +514,7 @@ CREATE OR REPLACE FUNCTION public.fc_jarvis_pending(p_conv text) RETURNS jsonb L
 BEGIN
   PERFORM familychat.fc_require_active();
   RETURN (SELECT coalesce(jsonb_agg(jsonb_build_object('id', id, 'tool', tool, 'input', input, 'createdAt', "createdAt")), '[]')
-          FROM "JarvisAction" WHERE "userId" = auth.uid()::text AND "conversationId" = p_conv AND status = 'pending' AND "createdAt" > now() - interval '10 minutes');
+          FROM "JarvisAction" WHERE "userId" = auth.uid()::text AND "conversationId" = p_conv AND status = 'pending' AND now() <= coalesce("expiresAt", "createdAt" + interval '10 minutes'));
 END $$;
 
 -- Owner: usage this month (how much Jarvis is costing)
@@ -609,7 +611,7 @@ BEGIN
            RETURNING * LOOP
     PERFORM familychat.jarvis_post(r."conversationId", 'Jarvis is having a moment, try again.', r."messageId");
   END LOOP;
-  UPDATE "JarvisAction" SET status = 'expired' WHERE status = 'pending' AND "createdAt" < now() - interval '10 minutes';
+  UPDATE "JarvisAction" SET status = 'expired' WHERE status = 'pending' AND now() > coalesce("expiresAt", "createdAt" + interval '10 minutes');
   DELETE FROM "JarvisReminder" WHERE "sentAt" < now() - interval '30 days';
   DELETE FROM "JarvisJob" WHERE "createdAt" < now() - interval '180 days';
   DELETE FROM "JarvisAction" WHERE "createdAt" < now() - interval '180 days';
