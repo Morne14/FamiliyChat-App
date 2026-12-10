@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { tasksView, taskUpsert, taskSetDone, taskDelete, taskCheck, taskLists } from '../api/chat.api';
+import { tasksView, taskUpsert, taskSetDone, taskDelete, taskCheck, taskLists, tasksClearOverdue, taskNudge } from '../api/chat.api';
 import { searchUsers } from '../api/user.api';
 import { parseTask, remindLabel, PRIORITY } from '../utils/taskParse';
 
@@ -133,7 +133,8 @@ export default function Tasks({ me }) {
           {!data ? <div className="info-dim">Loading…</div> : flat.length === 0 ? <div className="info-dim" style={{ padding: 30, textAlign: 'center' }}>{view === 'done' ? 'Nothing done yet.' : '☀️ All clear. Press N to add a task.'}</div> :
             flat.map((sec) => (
               <div key={sec.key}>
-                <div style={{ fontWeight: 800, margin: '12px 0 4px', color: sec.key === 'overdue' ? 'var(--danger)' : 'var(--text)' }}>{sec.title} <span style={{ color: 'var(--text-dim)', fontWeight: 600 }}>{sec.items.length}</span></div>
+                <div style={{ fontWeight: 800, margin: '12px 0 4px', color: sec.key === 'overdue' ? 'var(--danger)' : 'var(--text)', display: 'flex', gap: 8, alignItems: 'center' }}>{sec.title} <span style={{ color: 'var(--text-dim)', fontWeight: 600 }}>{sec.items.length}</span>
+                  {sec.key === 'overdue' && view === 'mine' && <button className="info-btn small" onClick={async () => { try { const r = await tasksClearOverdue('today'); load(); say(`Moved ${r.moved} to today`); } catch (e) { setErr(e.message); } }}>Move all to today</button>}</div>
                 {sec.items.map((t) => <Row key={t.id} t={t} sec={sec.key} />)}
               </div>
             ))}
@@ -216,6 +217,8 @@ function Editor({ task, lists, people, onClose, onSaved, onDelete }) {
         <button className="info-btn" disabled={busy} onClick={save}>{busy ? 'Saving…' : 'Save'}</button>
         <button className="info-btn ghost" onClick={onClose}>Cancel</button>
         <div style={{ flex: 1 }} />
+        {task.id && task.assigneeId && task.assigneeName && !task.doneAt && people.some((p) => p.id === task.assigneeId && p.name !== 'Me') &&
+          <button className="info-btn ghost" title="Jarvis sends them a reminder" onClick={async () => { try { await taskNudge(task.id); alert(`Jarvis reminded ${task.assigneeName}.`); } catch (e) { alert(e.message); } }}>👋 Remind {task.assigneeName}</button>}
         {task.id && <button className="icon-btn" title="Delete" onClick={() => onDelete(task)}>🗑</button>}
       </div>
       <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 6 }}>Ctrl+Enter save · Esc close{task.creatorName ? ` · added by ${task.creatorName}` : ''}</div>

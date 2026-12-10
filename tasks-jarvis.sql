@@ -1,0 +1,203 @@
+-- Tasks 2.0 phase 3: Jarvis as the task super-power. Needs tasks2.sql and jarvis.sql. Safe to re-run.
+--   * morning brief (7:30) built on the Today view: overdue, today with times/priority, tomorrow, reminders; kids skipped
+--   * one-tap clean-up: move all my overdue tasks to today (app button and Jarvis tool)
+--   * nudge: send the assignee a Jarvis message about a task
+--   * Jarvis tools: create_task (time, reminders, priority, repeat, checklist, who), update_task (anything, done, snooze),
+--     list_tasks (grouped like the app), clear_overdue, nudge_task
+
+ALTER TABLE familychat."JarvisSettings" ALTER COLUMN "briefTime" SET DEFAULT '07:30';
+UPDATE familychat."JarvisSettings" SET "briefTime" = '07:30' WHERE "briefTime" = '07:00';
+ALTER TABLE familychat."Task" ADD COLUMN IF NOT EXISTS "nudgedAt" timestamptz;
+
+-- ---------- overdue clean-up ----------
+-- move my open overdue tasks (mine = assigned to me, or unassigned and created by me) to today, keeping their time of day
+CREATE OR REPLACE FUNCTION public.fc_tasks_clear_overdue(p_to text DEFAULT 'today') RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public', 'auth' AS $$
+DECLARE v_me text := auth.uid()::text; v_tz text := familychat.task_tz(auth.uid()::text); v_day date; n int;
+BEGIN
+  PERFORM familychat.fc_require_active();
+  v_day := (now() AT TIME ZONE v_tz)::date + CASE WHEN p_to = 'tomorrow' THEN 1 ELSE 0 END;
+  WITH moved AS (
+    -- keep the time of day; if that time has already gone by today, it becomes an all-day task for today
+    UPDATE "Task" t SET "dueAt" = CASE WHEN t."allDay" OR (v_day + (t."dueAt" AT TIME ZONE v_tz)::time) AT TIME ZONE v_tz <= now()
+                                       THEN v_day::timestamp AT TIME ZONE 'UTC'
+                                       ELSE (v_day + (t."dueAt" AT TIME ZONE v_tz)::time) AT TIME ZONE v_tz END,
+                        "allDay" = t."allDay" OR (v_day + (t."dueAt" AT TIME ZONE v_tz)::time) AT TIME ZONE v_tz <= now(),
+                        "updatedAt" = now()
+    FROM "TaskList" l
+    WHERE l.id = t."listId" AND (l.scope = 'FAMILY' OR l."ownerId" = v_me) AND t."doneAt" IS NULL AND t."dueAt" IS NOT NULL
+      AND (t."assigneeId" = v_me OR (t."assigneeId" IS NULL AND (t."createdBy" = v_me OR l."ownerId" = v_me)))
+      AND CASE WHEN t."allDay" THEN (t."dueAt" AT TIME ZONE 'UTC')::date < (now() AT TIME ZONE v_tz)::date ELSE t."dueAt" < now() END
+    RETURNING 1)
+  SELECT count(*) INTO n FROM moved;
+  RETURN jsonb_build_object('moved', n, 'to', v_day);
+END $$;
+
+-- ---------- nudge ----------
+CREATE OR REPLACE FUNCTION public.fc_task_nudge(p_id text, p_note text DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public', 'auth' AS $$
+DECLARE v_me text := auth.uid()::text; t "Task"; v_from text; v_tz text; v_when text;
+BEGIN
+  PERFORM familychat.fc_require_active();
+  SELECT k.* INTO t FROM "Task" k JOIN "TaskList" l ON l.id = k."listId" WHERE k.id = p_id AND (l.scope = 'FAMILY' OR l."ownerId" = v_me);
+  IF NOT FOUND THEN RAISE EXCEPTION 'Task not found'; END IF;
+  IF t."assigneeId" IS NULL OR t."assigneeId" = v_me THEN RAISE EXCEPTION 'Assign the task to someone first'; END IF;
+  IF t."doneAt" IS NOT NULL THEN RAISE EXCEPTION 'That task is already done'; END IF;
+  IF t."nudgedAt" > now() - interval '1 hour' THEN RAISE EXCEPTION 'Already nudged in the last hour'; END IF;
+  SELECT split_part(name, ' ', 1) INTO v_from FROM "User" WHERE id = v_me;
+  v_tz := familychat.task_tz(t."assigneeId");
+  v_when := CASE WHEN t."dueAt" IS NULL THEN ''
+                 WHEN t."allDay" THEN ' (due ' || to_char(t."dueAt" AT TIME ZONE 'UTC', 'Dy DD Mon') || ')'
+                 ELSE ' (due ' || to_char(t."dueAt" AT TIME ZONE v_tz, 'Dy DD Mon HH24:MI') || ')' END;
+  UPDATE "Task" SET "nudgedAt" = now() WHERE id = p_id;
+  PERFORM familychat.jarvis_post(familychat.jarvis_dm(t."assigneeId"),
+    '👋 ' || v_from || ' is reminding you: ' || t.title || v_when || coalesce(E'\n“' || left(nullif(btrim(p_note), ''), 300) || '”', '')
+    || E'\nTick it off in Planner → Tasks when it''s done.');
+  RETURN jsonb_build_object('nudged', true);
+END $$;
+
+-- ---------- the morning brief ----------
+CREATE OR REPLACE FUNCTION familychat.jarvis_brief_text(p_user text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public' AS $$
+DECLARE v_tz text := familychat.task_tz(p_user); v_from timestamptz; v_to timestamptz; v_ev jsonb; v_view jsonb; v_lines text[] := '{}';
+        e jsonb; v_name text; n int;
+BEGIN
+  SELECT split_part(name, ' ', 1) INTO v_name FROM "User" WHERE id = p_user;
+  v_from := (date_trunc('day', now() AT TIME ZONE v_tz)) AT TIME ZONE v_tz;
+  v_to := v_from + interval '1 day';
+  PERFORM set_config('request.jwt.claim.sub', p_user, true);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  v_lines := v_lines || ('☀️ Good morning ' || v_name || ' — ' || to_char(now() AT TIME ZONE v_tz, 'FMDay FMDD FMMonth'));
+
+  BEGIN v_ev := coalesce(public.fc_cal_list(v_from, v_to)->'events', '[]'); EXCEPTION WHEN OTHERS THEN v_ev := '[]'; END;
+  IF jsonb_array_length(v_ev) > 0 THEN
+    v_lines := v_lines || E'\n📅 Calendar'::text;
+    FOR e IN SELECT * FROM jsonb_array_elements(v_ev) LIMIT 8 LOOP
+      v_lines := v_lines || ('  ' || CASE WHEN (e->>'allDay')::boolean THEN 'all day' ELSE to_char((e->>'startsAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || '  ' || coalesce(e->>'title', ''));
+    END LOOP;
+  END IF;
+
+  BEGIN v_view := public.fc_tasks_view('mine', NULL, NULL); EXCEPTION WHEN OTHERS THEN v_view := '{}'; END;
+  n := jsonb_array_length(coalesce(v_view->'sections'->'today', '[]'));
+  IF n > 0 THEN
+    v_lines := v_lines || (E'\n✅ Today (' || n || ')');
+    FOR e IN SELECT * FROM jsonb_array_elements(v_view->'sections'->'today') LIMIT 10 LOOP
+      v_lines := v_lines || ('  ' || CASE WHEN (e->>'allDay')::boolean THEN '•' ELSE to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || '  '
+        || repeat('!', coalesce((e->>'priority')::int, 0)) || CASE WHEN (e->>'priority')::int > 0 THEN ' ' ELSE '' END || (e->>'title')
+        || CASE WHEN e->>'assigneeId' IS NOT NULL AND e->>'assigneeId' <> p_user THEN '  → ' || coalesce(e->>'assigneeName', '') ELSE '' END);
+    END LOOP;
+  END IF;
+  n := jsonb_array_length(coalesce(v_view->'sections'->'overdue', '[]'));
+  IF n > 0 THEN
+    v_lines := v_lines || (E'\n⚠️ Overdue (' || n || ')');
+    FOR e IN SELECT * FROM jsonb_array_elements(v_view->'sections'->'overdue') LIMIT 6 LOOP
+      v_lines := v_lines || ('  • ' || (e->>'title') || '  (' || to_char(CASE WHEN (e->>'allDay')::boolean THEN (e->>'dueAt')::timestamptz AT TIME ZONE 'UTC' ELSE (e->>'dueAt')::timestamptz AT TIME ZONE v_tz END, 'Dy DD Mon') || ')');
+    END LOOP;
+    v_lines := v_lines || 'Tap “Move overdue to today” in Planner → Tasks, or tell me what to do with them.'::text;
+  END IF;
+  n := jsonb_array_length(coalesce(v_view->'sections'->'tomorrow', '[]'));
+  IF n > 0 THEN v_lines := v_lines || (E'\n🗓 Tomorrow: ' || n || ' task' || CASE WHEN n > 1 THEN 's' ELSE '' END); END IF;
+  IF jsonb_array_length(v_ev) = 0 AND coalesce(jsonb_array_length(v_view->'sections'->'today'), 0) = 0 AND coalesce(jsonb_array_length(v_view->'sections'->'overdue'), 0) = 0 THEN
+    v_lines := v_lines || E'\nNothing planned today. Enjoy it 🙂'::text;
+  END IF;
+  FOR e IN SELECT jsonb_build_object('text', text, 'dueAt', "dueAt") FROM "JarvisReminder" WHERE "userId" = p_user AND "sentAt" IS NULL AND "dueAt" < v_to ORDER BY "dueAt" LOOP
+    v_lines := v_lines || ('⏰ ' || to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') || '  ' || (e->>'text'));
+  END LOOP;
+  RETURN array_to_string(v_lines, E'\n');
+END $$;
+
+CREATE OR REPLACE FUNCTION familychat.jarvis_send_briefs() RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public' AS $$
+DECLARE r record; n int := 0; v_local timestamp;
+BEGIN
+  FOR r IN SELECT s.*, familychat.task_tz(u.id) tz FROM "JarvisSettings" s JOIN "User" u ON u.id = s."userId"
+           WHERE s."morningBrief" AND s.enabled AND u."isActive" AND NOT coalesce(u."isChild", false) LOOP     -- no briefs for kids (for now)
+    v_local := now() AT TIME ZONE r.tz;
+    IF v_local::time >= r."briefTime" AND v_local::time < r."briefTime" + interval '2 hours'
+       AND (r."lastBriefOn" IS NULL OR r."lastBriefOn" < v_local::date) THEN
+      UPDATE "JarvisSettings" SET "lastBriefOn" = v_local::date WHERE "userId" = r."userId";
+      PERFORM familychat.jarvis_post(familychat.jarvis_dm(r."userId"), familychat.jarvis_brief_text(r."userId"));
+      n := n + 1;
+    END IF;
+  END LOOP;
+  RETURN n;
+END $$;
+
+-- ---------- Jarvis task tools (run as the asking person: jarvis_tool_exec has set auth.uid()) ----------
+-- find a family member by first name (for "give it to Chanel")
+CREATE OR REPLACE FUNCTION familychat.jarvis_person(p_name text) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'familychat', 'public' AS $$
+  SELECT id FROM "User" WHERE "isActive" AND NOT "isBot" AND nullif(btrim(p_name), '') IS NOT NULL
+    AND (lower(name) = lower(btrim(p_name)) OR lower(split_part(name, ' ', 1)) = lower(btrim(p_name)) OR lower(name) LIKE lower(btrim(p_name)) || '%')
+  ORDER BY (lower(split_part(name, ' ', 1)) = lower(btrim(p_name))) DESC LIMIT 1
+$$;
+
+CREATE OR REPLACE FUNCTION familychat.jarvis_task_tool(p_tool text, p_input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
+  SET search_path TO 'familychat', 'public', 'auth' AS $$
+DECLARE v_me text := auth.uid()::text; v jsonb := '{}'; v_who text; v_list text; r jsonb; v_tz text := familychat.task_tz(auth.uid()::text); v_allday boolean;
+BEGIN
+  IF p_tool IN ('create_task', 'update_task') THEN
+    IF p_input ? 'title' THEN v := v || jsonb_build_object('title', p_input->>'title'); END IF;
+    IF p_input ? 'notes' THEN v := v || jsonb_build_object('notes', p_input->'notes'); END IF;
+    IF p_input ? 'due_at' THEN
+      -- a date with no time part = all day; all-day dates are stored as UTC midnight of that calendar day
+      v_allday := coalesce((p_input->>'all_day')::boolean, NOT (coalesce(p_input->>'due_at', '') ~ 'T[0-9]'));
+      v := v || jsonb_build_object('allDay', v_allday, 'dueAt', CASE WHEN p_input->>'due_at' IS NULL THEN NULL
+        WHEN v_allday THEN to_jsonb((left(p_input->>'due_at', 10)::date)::timestamp AT TIME ZONE 'UTC') ELSE p_input->'due_at' END);
+    END IF;
+    IF p_input ? 'priority' THEN v := v || jsonb_build_object('priority', CASE lower(p_input->>'priority') WHEN 'high' THEN 3 WHEN 'medium' THEN 2 WHEN 'low' THEN 1 WHEN 'none' THEN 0 ELSE (p_input->>'priority')::int END); END IF;
+    IF p_input ? 'remind_min' THEN v := v || jsonb_build_object('remindMin', p_input->'remind_min'); END IF;
+    IF p_input ? 'repeat' THEN v := v || jsonb_build_object('repeat', upper(p_input->>'repeat')); END IF;
+    IF p_input ? 'repeat_every' THEN v := v || jsonb_build_object('repeatEvery', p_input->'repeat_every'); END IF;
+    IF p_input ? 'checklist' THEN
+      v := v || jsonb_build_object('checklist', (SELECT coalesce(jsonb_agg(CASE WHEN jsonb_typeof(x) = 'string' THEN jsonb_build_object('text', x #>> '{}', 'done', false) ELSE x END), '[]')
+                                                FROM jsonb_array_elements(p_input->'checklist') x));
+    END IF;
+    IF p_input ? 'assignee' THEN
+      IF nullif(btrim(p_input->>'assignee'), '') IS NULL OR lower(p_input->>'assignee') IN ('nobody', 'none') THEN v := v || '{"assigneeId": null}';
+      ELSIF lower(p_input->>'assignee') = 'me' THEN v := v || jsonb_build_object('assigneeId', v_me);
+      ELSE
+        v_who := familychat.jarvis_person(p_input->>'assignee');
+        IF v_who IS NULL THEN RAISE EXCEPTION 'I don''t know who "%" is', p_input->>'assignee'; END IF;
+        v := v || jsonb_build_object('assigneeId', v_who);
+      END IF;
+    END IF;
+    IF p_input ? 'list' THEN
+      SELECT id INTO v_list FROM "TaskList" WHERE (scope = 'FAMILY' OR "ownerId" = v_me) AND lower(name) LIKE lower(btrim(p_input->>'list')) || '%' ORDER BY length(name) LIMIT 1;
+      IF v_list IS NULL THEN RAISE EXCEPTION 'No list called "%"', p_input->>'list'; END IF;
+      v := v || jsonb_build_object('listId', v_list);
+    END IF;
+    IF p_tool = 'create_task' THEN
+      r := public.fc_task_upsert(NULL, v);
+    ELSE
+      IF nullif(p_input->>'id', '') IS NULL THEN RAISE EXCEPTION 'Which task? Use list_tasks to find its id'; END IF;
+      IF v <> '{}' THEN r := public.fc_task_upsert(p_input->>'id', v); END IF;
+      IF p_input ? 'done' THEN PERFORM public.fc_task_set_done(p_input->>'id', (p_input->>'done')::boolean); END IF;
+      IF coalesce((p_input->>'delete')::boolean, false) THEN PERFORM public.fc_task_delete(p_input->>'id'); RETURN jsonb_build_object('deleted', true); END IF;
+      r := coalesce(r, (SELECT familychat.task_json(t, v_me) FROM "Task" t WHERE id = p_input->>'id'));
+    END IF;
+    RETURN jsonb_build_object('task', jsonb_build_object('id', r->'id', 'title', r->'title', 'due', r->'dueAt', 'allDay', r->'allDay', 'priority', r->'priority',
+      'reminders', r->'remindMin', 'repeat', r->'repeat', 'who', r->'assigneeName', 'list', r->'listName', 'checklist', r->'checklist', 'done', r->'doneAt'),
+      'note', 'Saved. Reminders ring on the phone of the person doing it (and the person who made it).');
+  ELSIF p_tool = 'list_tasks' THEN
+    r := public.fc_tasks_view(coalesce(p_input->>'view', 'mine'), NULL, CASE WHEN p_input ? 'person' THEN familychat.jarvis_person(p_input->>'person') END);
+    RETURN jsonb_build_object('timezone', v_tz, 'now', to_char(now() AT TIME ZONE v_tz, 'Dy DD Mon HH24:MI'),
+      'sections', (SELECT coalesce(jsonb_object_agg(k, (SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', t->'id', 'title', t->'title',
+          'due', CASE WHEN t->>'dueAt' IS NULL THEN NULL WHEN (t->>'allDay')::boolean THEN to_char((t->>'dueAt')::timestamptz AT TIME ZONE 'UTC', 'Dy DD Mon')
+                      ELSE to_char((t->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'Dy DD Mon HH24:MI') END,
+          'priority', nullif((t->>'priority')::int, 0), 'who', t->'assigneeName', 'list', t->'listName',
+          'steps', CASE WHEN jsonb_array_length(t->'checklist') > 0 THEN t->'checklist' END, 'notes', t->'notes'))) FROM jsonb_array_elements(sec) t)), '{}')
+        FROM jsonb_each(r->'sections') s(k, sec)),
+      'doneToday', r->'doneToday');
+  ELSIF p_tool = 'clear_overdue' THEN
+    RETURN public.fc_tasks_clear_overdue(coalesce(p_input->>'to', 'today'));
+  ELSIF p_tool = 'nudge_task' THEN
+    RETURN public.fc_task_nudge(p_input->>'id', p_input->>'note');
+  END IF;
+  RAISE EXCEPTION 'Unknown task tool %', p_tool;
+END $$;
+
+INSERT INTO familychat."JarvisPermission" (tool, "minLevel", "requiresConfirm") VALUES
+  ('update_task', 'adult', false), ('clear_overdue', 'adult', false), ('nudge_task', 'adult', false)
+ON CONFLICT (tool) DO UPDATE SET "minLevel" = EXCLUDED."minLevel", "requiresConfirm" = EXCLUDED."requiresConfirm";
+
+REVOKE ALL ON FUNCTION familychat.jarvis_task_tool(text, jsonb), familychat.jarvis_person(text) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.fc_tasks_clear_overdue(text), public.fc_task_nudge(text, text) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fc_tasks_clear_overdue(text), public.fc_task_nudge(text, text) TO authenticated;

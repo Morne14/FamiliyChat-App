@@ -243,6 +243,8 @@ const taskWire = (t) => {
 };
 export const taskUpsert = async (t) => fixTask(await rpc('fc_task_upsert', { p_id: t.id || null, p_task: taskWire(t) }));
 export const taskCheck = async (id, index, done) => fixTask(await rpc('fc_task_check', { p_id: id, p_index: index, p_done: done }));
+export const tasksClearOverdue = async (to = 'today') => rpc('fc_tasks_clear_overdue', { p_to: to });
+export const taskNudge = async (id, note) => rpc('fc_task_nudge', { p_id: id, p_note: note || null });
 export const tasksView = async (view = 'mine', listId = null, person = null) => {
   const r = await rpc('fc_tasks_view', { p_view: view, p_list: listId, p_person: person });
   const sections = Object.fromEntries(Object.entries(r?.sections || {}).map(([k, v]) => [k, (v || []).map(fixTask)]));

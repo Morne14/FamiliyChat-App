@@ -111,7 +111,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok(rem.some(r => r.content.includes('take out bins')), 'due reminder posted to Jarvis DM');
     ok(!rem.some(r => r.content.includes('ancient')), 'very stale reminder not fired');
     const brief = (await one(`select familychat.jarvis_brief_text($1) t`, [MORNE])).t;
-    ok(/^Good morning Morne/.test(brief), 'morning brief builds', brief.slice(0, 60));
+    ok(/^☀️ Good morning Morne/.test(brief), 'morning brief builds', brief.slice(0, 60));
     await as(MORNE); const al = await tryErr(() => q(`select public.fc_jarvis_alert('wrong','x')`));
     ok(al.e && /not allowed/i.test(al.e), 'alert endpoint rejects wrong secret');
     await svc(); await c.query(`update familychat."JarvisConfig" set value=encode(digest('s3cret','sha256'),'hex') where key='alert_secret_hash'`);

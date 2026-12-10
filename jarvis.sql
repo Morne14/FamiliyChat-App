@@ -264,16 +264,12 @@ BEGIN
   WHEN 'list_reminders' THEN
     SELECT jsonb_build_object('reminders', coalesce(jsonb_agg(jsonb_build_object('text', text, 'dueAt', "dueAt") ORDER BY "dueAt"), '[]')) INTO v_out
     FROM "JarvisReminder" WHERE "userId" = p_user AND "sentAt" IS NULL;
-  WHEN 'list_tasks' THEN
-    v_out := jsonb_build_object('tasks', public.fc_my_tasks());
-  WHEN 'create_task' THEN
-    v_list := p_input->>'list_id';
-    IF v_list IS NULL THEN  -- default: the first list this user can see
-      SELECT l->>'id' INTO v_list FROM jsonb_array_elements(public.fc_task_lists()) l LIMIT 1;
-      IF v_list IS NULL THEN RAISE EXCEPTION 'You have no task lists yet. Make one in the Planner first.'; END IF;
-    END IF;
-    v_out := public.fc_task_save(NULL, v_list, btrim(p_input->>'title'), p_input->>'notes', (p_input->>'due_at')::timestamptz,
-                                 coalesce((p_input->>'all_day')::boolean, true), NULL, 'NONE');
+  WHEN 'list_tasks', 'create_task', 'update_task', 'clear_overdue', 'nudge_task' THEN
+    IF to_regprocedure('familychat.jarvis_task_tool(text,jsonb)') IS NULL THEN       -- before tasks-jarvis.sql: the old basic tools
+      IF p_tool = 'list_tasks' THEN v_out := jsonb_build_object('tasks', public.fc_my_tasks());
+      ELSIF p_tool = 'create_task' THEN v_out := public.fc_task_save(NULL, NULL, btrim(p_input->>'title'), p_input->>'notes', (p_input->>'due_at')::timestamptz, coalesce((p_input->>'all_day')::boolean, true), NULL, 'NONE');
+      ELSE v_out := jsonb_build_object('status', 'not set up yet'); END IF;
+    ELSE v_out := familychat.jarvis_task_tool(p_tool, p_input); END IF;      -- tasks-jarvis.sql
   WHEN 'list_events' THEN
     v_out := jsonb_build_object('events', public.fc_cal_list(coalesce((p_input->>'from')::timestamptz, date_trunc('day', now())),
                                                              coalesce((p_input->>'to')::timestamptz, date_trunc('day', now()) + interval '7 days')));

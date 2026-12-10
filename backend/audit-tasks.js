@@ -104,6 +104,58 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok(Array.isArray(rem) && rem.length === 0, 'children get no phone reminders (for now)');
     ok(ids((await view('mine')).sections.tomorrow).includes(kidTask.id), '…but Kaylee still sees her task');
 
+    console.log('Overdue clean-up');
+    await as(MORNE);
+    const od1 = await up(null, { listId: fam, title: 'Old timed', dueAt: await at(-3, 16, 30), allDay: false });
+    const od2 = await up(null, { listId: fam, title: 'Old all-day', dueAt: await day(-1), allDay: true });
+    const odC = await up(null, { listId: fam, title: 'Chanel old', assigneeId: CHANEL, dueAt: await day(-1), allDay: true });
+    let cl = await rpc('fc_tasks_clear_overdue($1)', ['today']);
+    v = await view('mine');
+    ok(cl.moved >= 3 && !(v.sections.overdue || []).length, 'all my overdue moved; none left', JSON.stringify(cl));
+    const odt = await raw('select ("dueAt" at time zone $2) l from familychat."Task" where id=$1', [od1.id, TZ]);
+    const late = (await raw(`select (now() at time zone $1)::time > '16:30' l`, [TZ])).l;
+    ok(ids(v.sections.today).includes(od2.id) && ids(v.sections.today).includes(od1.id) && (late || (odt.l.getHours() === 16 && odt.l.getMinutes() === 30)),
+      late ? 'past 16:30 already → it becomes all-day today, not overdue again' : 'timed one kept 16:30, all-day one is today');
+    ok((await raw(`select "dueAt" < now() - interval '12 hours' o from familychat."Task" where id=$1`, [odC.id])).o, 'Chanel’s overdue task left alone');
+
+    console.log('Nudge');
+    const n1 = await rpc('fc_task_nudge($1,$2)', [forChanel.id, 'before dinner please']);
+    const msg = await raw(`select m.content from familychat."Message" m where m."conversationId" = familychat.jarvis_dm($1) and m."senderId"='jarvis' order by m."createdAt" desc limit 1`, [CHANEL]);
+    ok(n1.nudged && /Morne is reminding you: Chanel’s job/.test(msg?.content || '') && /before dinner/.test(msg.content), 'Chanel gets a Jarvis message from Morne', msg?.content);
+    ok(/last hour/.test((await tryErr(() => rpc('fc_task_nudge($1,$2)', [forChanel.id, null]))).e || ''), 'second nudge within the hour refused');
+    ok(/someone first/.test((await tryErr(() => rpc('fc_task_nudge($1,$2)', [t1.id, null]))).e || ''), 'can’t nudge an unassigned task');
+
+    console.log('Jarvis task tools');
+    const jt = async (tool, input) => { await c.query('reset role'); const r = (await one('select familychat.jarvis_task_tool($1,$2::jsonb) r', [tool, JSON.stringify(input)])).r; return r; };
+    await c.query("select set_config('request.jwt.claim.sub',$1,true)", [MORNE]);
+    let jr = await jt('create_task', { title: 'Plan the party', due_at: (await at(2, 0)).slice(0, 10), priority: 'high', assignee: 'chanel', checklist: ['book venue', 'invite people', 'order cake'] });
+    const jrt = await raw(`select "allDay", priority, "assigneeId", checklist, ("dueAt" at time zone 'UTC')::time t from familychat."Task" where id=$1`, [jr.task.id]);
+    ok(jrt.allDay && jrt.t === '00:00:00' && jrt.priority === 3 && jrt.assigneeId === CHANEL && jrt.checklist.length === 3 && jrt.checklist[0].done === false,
+      'create: date only = all day (UTC midnight), "high", "chanel", checklist from plain strings', JSON.stringify(jrt));
+    jr = await jt('create_task', { title: 'Call plumber', due_at: await at(1, 8), remind_min: [0, 30], repeat: 'weekly' });
+    ok(jr.task.allDay === false && JSON.stringify(jr.task.reminders) === '[0,30]' && jr.task.repeat === 'WEEKLY', 'create: timed + reminders + repeat');
+    jr = await jt('update_task', { id: jr.task.id, priority: 'low', checklist: ['find number', 'call'] });
+    ok(jr.task.priority === 1 && jr.task.checklist.length === 2 && jr.task.title === 'Call plumber', 'update: priority + break down, title kept');
+    jr = await jt('update_task', { id: jr.task.id, done: true });
+    ok(!!jr.task.done, 'update: done');
+    ok(/don't know who/.test((await tryErr(() => jt('create_task', { title: 'x', assignee: 'Zorro' }))).e || ''), 'unknown person → clear error');
+    jr = await jt('list_tasks', {});
+    ok(jr.sections && jr.timezone === TZ && Object.values(jr.sections).flat().every((t) => t.id && t.title), 'list_tasks: grouped, with ids', JSON.stringify(Object.keys(jr.sections)));
+    const tool = await raw("select familychat.jarvis_tool_exec($1, familychat.jarvis_dm($1), 'list_tasks', '{}'::jsonb) r", [MORNE]);
+    ok(tool.r && (tool.r.sections || tool.r.result?.sections || JSON.stringify(tool.r).includes('sections')), 'routed through jarvis_tool_exec', JSON.stringify(tool.r).slice(0, 120));
+
+    console.log('Morning brief');
+    const brief = (await raw('select familychat.jarvis_brief_text($1) b', [MORNE])).b;
+    ok(/Good morning Morne/.test(brief) && /✅ Today/.test(brief) && /Pay hydro/.test(brief), 'brief lists today’s tasks', brief);
+    await up(null, { listId: fam, title: 'Brief overdue item', dueAt: await day(-2), allDay: true });
+    { const b2 = (await raw('select familychat.jarvis_brief_text($1) b', [MORNE])).b;
+      ok(/⚠️ Overdue \(1\)/.test(b2) && /Move overdue to today/.test(b2), 'brief shows overdue + clean-up hint', b2); }
+    await raw(`insert into familychat."JarvisSettings" ("userId", enabled, "morningBrief", "briefTime") values ($1, true, true, '00:00') on conflict ("userId") do update set "morningBrief"=true, enabled=true, "briefTime"='00:00', "lastBriefOn"=null`, [KAYLEE]);
+    await raw(`update familychat."JarvisSettings" set "lastBriefOn" = current_date + 5 where "userId" <> $1`, [KAYLEE]);
+    const sent = (await raw('select familychat.jarvis_send_briefs() n')).n;
+    ok(sent === 0, 'no brief for a child, even if switched on', sent);
+    ok((await raw(`select "briefTime"::text t from familychat."JarvisSettings" where "userId"=$1`, [MORNE]))?.t?.startsWith('07:30'), 'Morne’s brief is at 7:30');
+
     console.log('Access');
     await anon();
     ok(/permission/.test((await tryErr(() => view('mine'))).e || ''), 'signed out → refused');
