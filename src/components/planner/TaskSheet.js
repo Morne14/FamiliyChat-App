@@ -3,7 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, ScrollView, Alert,
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import WhenPicker, { whenLabel } from './WhenPicker';
-import { taskUpsert, taskDelete } from '../../api/chat.api';
+import { taskUpsert, taskDelete, taskNudge } from '../../api/chat.api';
 import { syncTaskReminders } from '../../utils/taskReminders';
 import { remindLabel, PRIORITY } from '../../utils/taskParse';
 import { logError } from '../../utils/logger';
@@ -169,6 +169,11 @@ export default function TaskSheet({ task, lists = [], people = [], onClose, onSa
 
         {!isNew && (
           <>
+            {task.assigneeId && people.some((p) => p.id === task.assigneeId && p.name !== 'Me') && !task.doneAt && (
+              <TouchableOpacity style={s.nudge} onPress={async () => {
+                try { await taskNudge(task.id); Alert.alert('Sent', `Jarvis reminded ${task.assigneeName || 'them'}.`); } catch (e) { Alert.alert('Not sent', e.message); }
+              }}><Ionicons name="hand-left-outline" size={18} color="#fff" /><Text style={{ color: '#fff', fontWeight: '700' }}>Remind {task.assigneeName || 'them'}</Text></TouchableOpacity>
+            )}
             {task.creatorName ? <Text style={s.hint}>Added by {task.creatorName}{task.doneAt ? ` · done by ${task.doneByName || '?'}` : ''}</Text> : null}
             <TouchableOpacity style={s.delete} onPress={del}><Ionicons name="trash-outline" size={18} color={colors.error} /><Text style={{ color: colors.error, fontWeight: '600' }}>Delete task</Text></TouchableOpacity>
           </>
@@ -202,5 +207,6 @@ const styles = (c) => StyleSheet.create({
   chipTextOn: { color: '#fff' },
   step: { width: 32, height: 32, borderRadius: 16, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
   itemInput: { flex: 1, color: c.text, fontSize: 15, paddingVertical: 6 },
+  nudge: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.primary, alignSelf: 'flex-start', borderRadius: 18, paddingHorizontal: 14, paddingVertical: 9, marginTop: 18 },
   delete: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 24, alignSelf: 'flex-start' },
 });

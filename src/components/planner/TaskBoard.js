@@ -7,7 +7,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import TaskSheet from './TaskSheet';
 import { clock, dayLabel } from './WhenPicker';
-import { tasksView, taskSetDone, taskUpsert, taskCheck, taskLists } from '../../api/chat.api';
+import { tasksView, taskSetDone, taskUpsert, taskCheck, taskLists, tasksClearOverdue } from '../../api/chat.api';
 import { searchUsers } from '../../api/user.api';
 import { parseTask } from '../../utils/taskParse';
 import { syncTaskReminders } from '../../utils/taskReminders';
@@ -211,6 +211,12 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
             <TouchableOpacity style={s.secHead} onPress={() => section.key !== 'done' && setCollapsed((c) => ({ ...c, [section.key]: !c[section.key] }))}>
               <Text style={[s.secTitle, section.key === 'overdue' && { color: colors.error }]}>{section.title}</Text>
               <Text style={s.secCount}>{section.count ?? section.data.length}</Text>
+              {section.key === 'overdue' && view === 'mine' && (
+                <TouchableOpacity style={s.clearBtn} onPress={async () => {
+                  try { const r = await tasksClearOverdue('today'); syncTaskReminders(); load(); Alert.alert('Moved to today', `${r.moved} task${r.moved === 1 ? '' : 's'}`); }
+                  catch (e) { Alert.alert('Could not move them', e.message); }
+                }}><Text style={s.clearText}>Move all to today</Text></TouchableOpacity>
+              )}
               {section.key !== 'done' && <Ionicons name={collapsed[section.key] ? 'chevron-forward' : 'chevron-down'} size={16} color={colors.textTertiary} />}
             </TouchableOpacity>
           )}
@@ -286,6 +292,8 @@ const styles = (c) => StyleSheet.create({
   doneToday: { color: c.textSecondary, fontSize: 13, paddingHorizontal: 16, paddingTop: 6 },
   empty: { alignItems: 'center', padding: 40, gap: 8 },
   emptyTitle: { color: c.text, fontSize: 17, fontWeight: '700' },
+  clearBtn: { backgroundColor: c.error, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, marginRight: 6 },
+  clearText: { color: '#fff', fontSize: 12, fontWeight: '700' },
   swipe: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20 },
   swipeText: { color: '#fff', fontWeight: '800', fontSize: 15 },
   backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
