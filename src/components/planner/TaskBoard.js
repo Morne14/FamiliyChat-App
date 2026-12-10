@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, SectionList, ActivityIndicator, Modal, RefreshControl, ScrollView, Alert } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { Swipeable } from 'react-native-gesture-handler';
 import { useFocusEffect } from '@react-navigation/native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -29,6 +30,7 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
   const [people, setPeople] = useState([]);
   const [text, setText] = useState('');
   const [sheet, setSheet] = useState(null);         // task being edited, or {} for new
+  const [snoozing, setSnoozing] = useState(null);   // task to move to another day
   const [collapsed, setCollapsed] = useState({ later: true });
   const [undo, setUndo] = useState(null);           // {task, timer}
   const [err, setErr] = useState('');
@@ -81,6 +83,25 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
     try { await taskSetDone(u.task.id, !u.on); syncTaskReminders(); load(); } catch (e) { Alert.alert('Could not undo', e.message); }
   };
 
+  // snooze: move the due date, keeping the time of day (or 9am if it had none and we pick "later today")
+  const snoozeTo = async (task, kind) => {
+    setSnoozing(null);
+    const now = new Date(); const old = task.dueAt ? new Date(task.dueAt) : null;
+    let d; let allDay = task.allDay !== false && !!old;
+    const atDay = (n) => { const x = new Date(); x.setDate(x.getDate() + n); if (old && !allDay) x.setHours(old.getHours(), old.getMinutes(), 0, 0); else x.setHours(0, 0, 0, 0); return x; };
+    if (kind === 'hour') { d = new Date(now.getTime() + 3600000); d.setSeconds(0, 0); allDay = false; }
+    else if (kind === 'evening') { d = new Date(); d.setHours(18, 0, 0, 0); if (d <= now) d.setDate(d.getDate() + 1); allDay = false; }
+    else if (kind === 'tomorrow') d = atDay(1);
+    else if (kind === 'weekend') { const x = new Date(); const add = ((6 - x.getDay()) + 7) % 7 || 7; d = atDay(add); }
+    else if (kind === 'week') { const x = new Date(); const add = ((8 - x.getDay()) % 7) || 7; d = atDay(add); }
+    else if (kind === 'none') d = null;
+    if (!d && kind !== 'none') return;
+    setData((dd) => dd && ({ ...dd, sections: Object.fromEntries(Object.entries(dd.sections).map(([k, v]) => [k, v.filter((x) => x.id !== task.id)])) }));
+    try { await taskUpsert({ id: task.id, dueAt: d, allDay: d ? allDay : true, ...(d ? {} : { remindMin: [], repeat: 'NONE' }) }); syncTaskReminders(); load(); }
+    catch (e) { Alert.alert('Could not move it', e.message); load(); }
+  };
+  const swipeRefs = useRef({});
+
   const sections = useMemo(() => {
     if (!data) return [];
     if (view === 'done') return [{ key: 'done', title: 'Done', data: data.done || [] }];
@@ -103,8 +124,20 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
       view !== 'list' && { icon: item.listScope === 'PRIVATE' ? 'lock-closed-outline' : 'list-outline', text: item.listName },
       item.assigneeId && item.assigneeId !== user.id && { icon: 'person-outline', text: item.assigneeName },
     ].filter(Boolean);
+    if (item.doneAt) return RowBody();
     return (
-      <TouchableOpacity style={s.row} onPress={() => setSheet(item)} activeOpacity={0.7}>
+      <Swipeable
+        ref={(r) => { swipeRefs.current[item.id] = r; }}
+        friction={2} leftThreshold={70} rightThreshold={70} overshootLeft={false} overshootRight={false}
+        renderLeftActions={() => <View style={[s.swipe, { backgroundColor: colors.primary }]}><Ionicons name="checkmark" size={24} color="#fff" /><Text style={s.swipeText}>Done</Text></View>}
+        renderRightActions={() => <View style={[s.swipe, { backgroundColor: '#F59E0B', justifyContent: 'flex-end' }]}><Text style={s.swipeText}>Snooze</Text><Ionicons name="time" size={24} color="#fff" /></View>}
+        onSwipeableOpen={(dir) => { swipeRefs.current[item.id]?.close(); if (dir === 'left') tick(item); else setSnoozing(item); }}
+      >
+        {RowBody()}
+      </Swipeable>
+    );
+    function RowBody() { return (
+      <TouchableOpacity style={s.row} onPress={() => setSheet(item)} onLongPress={() => !item.doneAt && setSnoozing(item)} activeOpacity={0.7}>
         <TouchableOpacity onPress={() => tick(item)} hitSlop={10} accessibilityLabel={item.doneAt ? 'Mark not done' : 'Mark done'}>
           <Ionicons name={item.doneAt ? 'checkmark-circle' : 'ellipse-outline'} size={26} color={item.doneAt ? colors.primary : (PCOLOR[item.priority] || colors.textTertiary)} />
         </TouchableOpacity>
@@ -130,7 +163,7 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
         </View>
         {item.assigneeId && item.assigneeId !== user.id && <View style={s.avatar}><Text style={s.avatarText}>{(item.assigneeName || '?')[0]}</Text></View>}
       </TouchableOpacity>
-    );
+    ); }
   };
 
   const VIEWS = [['mine', 'My tasks'], ['all', 'Everyone'], ['done', 'Done']];
@@ -200,6 +233,22 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
         </View>
       )}
 
+      <Modal visible={!!snoozing} transparent animationType="slide" onRequestClose={() => setSnoozing(null)}>
+        <TouchableOpacity style={s.backdrop} activeOpacity={1} onPress={() => setSnoozing(null)} />
+        <View style={s.snoozeSheet}>
+          <Text style={s.snoozeTitle} numberOfLines={1}>Move “{snoozing?.title}”</Text>
+          {[['hour', 'time-outline', 'In 1 hour'], ['evening', 'moon-outline', 'This evening (6pm)'], ['tomorrow', 'sunny-outline', 'Tomorrow'],
+            ['weekend', 'cafe-outline', 'This weekend'], ['week', 'calendar-outline', 'Next week (Monday)'], ['none', 'remove-circle-outline', 'No date (someday)']].map(([k, icon, label]) => (
+            <TouchableOpacity key={k} style={s.snoozeOpt} onPress={() => snoozeTo(snoozing, k)}>
+              <Ionicons name={icon} size={22} color={colors.primary} /><Text style={s.snoozeText}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity style={s.snoozeOpt} onPress={() => { const t = snoozing; setSnoozing(null); setSheet(t); }}>
+            <Ionicons name="create-outline" size={22} color={colors.primary} /><Text style={s.snoozeText}>Pick a day and time…</Text>
+          </TouchableOpacity>
+        </View>
+      </Modal>
+
       <Modal visible={!!sheet} animationType="slide" onRequestClose={() => setSheet(null)}>
         {sheet && <TaskSheet task={sheet} lists={lists} people={people}
           onClose={() => setSheet(null)} onSaved={() => { setSheet(null); load(); }} onDeleted={() => { setSheet(null); load(); }} />}
@@ -237,6 +286,13 @@ const styles = (c) => StyleSheet.create({
   doneToday: { color: c.textSecondary, fontSize: 13, paddingHorizontal: 16, paddingTop: 6 },
   empty: { alignItems: 'center', padding: 40, gap: 8 },
   emptyTitle: { color: c.text, fontSize: 17, fontWeight: '700' },
+  swipe: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 20 },
+  swipeText: { color: '#fff', fontWeight: '800', fontSize: 15 },
+  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.4)' },
+  snoozeSheet: { backgroundColor: c.background, borderTopLeftRadius: 18, borderTopRightRadius: 18, padding: 16, paddingBottom: 30 },
+  snoozeTitle: { color: c.text, fontSize: 17, fontWeight: '700', marginBottom: 6 },
+  snoozeOpt: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12 },
+  snoozeText: { color: c.text, fontSize: 16 },
   snack: { position: 'absolute', left: 12, right: 12, bottom: 16, backgroundColor: '#323232', borderRadius: 10, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 12, gap: 12, elevation: 6 },
   snackText: { color: '#fff', flex: 1 },
   snackBtn: { color: '#8ED1FC', fontWeight: '800' },
