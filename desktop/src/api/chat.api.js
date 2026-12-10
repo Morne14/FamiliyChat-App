@@ -233,6 +233,21 @@ export const taskSave = async (t) => rpc('fc_task_save', {
 export const taskSetDone = async (id, done) => rpc('fc_task_set_done', { p_id: id, p_done: done });
 export const taskDelete = async (id) => rpc('fc_task_delete', { p_id: id });
 export const myTasks = async () => ((await rpc('fc_my_tasks')) || []).map(fixTask);
+
+// Tasks 2.0 (same as the phone): one JSON object in, the saved task out. All-day dates go over the wire as UTC midnight.
+const taskWire = (t) => {
+  const o = { ...t };
+  if ('dueAt' in o) o.dueAt = o.dueAt ? ((o.allDay ?? true) ? wireDay(new Date(o.dueAt)) : new Date(o.dueAt)).toISOString() : null;
+  delete o.id; delete o.chips;
+  return o;
+};
+export const taskUpsert = async (t) => fixTask(await rpc('fc_task_upsert', { p_id: t.id || null, p_task: taskWire(t) }));
+export const taskCheck = async (id, index, done) => fixTask(await rpc('fc_task_check', { p_id: id, p_index: index, p_done: done }));
+export const tasksView = async (view = 'mine', listId = null, person = null) => {
+  const r = await rpc('fc_tasks_view', { p_view: view, p_list: listId, p_person: person });
+  const sections = Object.fromEntries(Object.entries(r?.sections || {}).map(([k, v]) => [k, (v || []).map(fixTask)]));
+  return { ...r, sections, done: (r?.done || []).map(fixTask) };
+};
 // Task reminder preferences: the phone's time zone (so "8am" means the person's own 8am) and the hour to be reminded (null = off)
 export const getPlannerPrefs = async () => rpc('fc_get_planner_prefs');
 export const setPlannerPrefs = async ({ timeZone, remindHour, clearHour } = {}) => rpc('fc_set_planner_prefs', { p_time_zone: timeZone ?? null, p_remind_hour: remindHour ?? null, p_clear_hour: !!clearHour });

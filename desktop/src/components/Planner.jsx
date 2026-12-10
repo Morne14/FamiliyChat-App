@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { googleEvents } from '../utils/googleFeed';
+import Tasks from './Tasks';
 import { calList, calSave, calDelete, taskLists, taskListSave, getTasks, taskSave, taskSetDone, taskDelete } from '../api/chat.api';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -10,7 +11,7 @@ const dayInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.get
 const timeLabel = (d) => `${d.getHours() % 12 || 12}:${pad(d.getMinutes())} ${d.getHours() >= 12 ? 'pm' : 'am'}`;
 const parseDay = (s) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 
-export default function Planner({ onClose }) {
+export default function Planner({ onClose, me }) {
   const [tab, setTab] = useState('cal');
   const [month, setMonth] = useState(() => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1); });
   const [sel, setSel] = useState(() => new Date());
@@ -132,30 +133,7 @@ export default function Planner({ onClose }) {
             </div>
           </div>
         ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '0 16px 16px', flex: 1, minHeight: 0 }}>
-            <select className="info-input" value={listId || ''} onChange={(e) => setListId(e.target.value)}>
-              {lists.map((l) => <option key={l.id} value={l.id}>{l.name} ({l.scope === 'PRIVATE' ? 'just me' : 'family'})</option>)}
-            </select>
-            <div style={{ flex: 1, overflowY: 'auto' }}>
-              {tasks.length === 0 && <div className="info-dim">No tasks.</div>}
-              {tasks.map((t) => (
-                <div key={t.id} className="modal-row" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <input type="checkbox" checked={!!t.doneAt} onChange={() => toggle(t)} />
-                  <div style={{ flex: 1, textDecoration: t.doneAt ? 'line-through' : 'none', opacity: t.doneAt ? .6 : 1 }}>
-                    {t.title}
-                    {t.dueAt && <span className="info-dim"> · due {new Date(t.dueAt).getDate()} {MONTHS[new Date(t.dueAt).getMonth()].slice(0, 3)}</span>}
-                    {t.assigneeName && <span className="info-dim"> · {t.assigneeName}</span>}
-                  </div>
-                  <button className="icon-btn" title="Delete" onClick={() => delTask(t)}>🗑</button>
-                </div>
-              ))}
-            </div>
-            <div style={{ display: 'flex', gap: 6 }}>
-              <input className="info-input" style={{ flex: 2 }} placeholder="New task…" value={taskTitle} onChange={(e) => setTaskTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && addTask()} />
-              <input className="info-input" style={{ flex: 1 }} type="date" value={taskDue} onChange={(e) => setTaskDue(e.target.value)} />
-              <button className="info-btn" onClick={addTask}>Add</button>
-            </div>
-          </div>
+          <Tasks me={me} />
         )}
       </div>
     </div>

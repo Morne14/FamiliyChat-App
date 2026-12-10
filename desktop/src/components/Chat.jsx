@@ -648,7 +648,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
           groups={conversations.filter((c) => c.isGroup && c.name !== 'Saved messages' && (c.participants || []).some((p) => p.userId === me.id && p.role === 'ADMIN'))}
           onOpenChat={async (id) => { setShowSettings(false); await loadConversations(); openConversation(id); }} />
       )}
-      {showPlanner && <Planner onClose={() => setShowPlanner(false)} />}
+      {showPlanner && <Planner me={me} onClose={() => setShowPlanner(false)} />}
       {showHome && <Home onClose={() => setShowHome(false)} />}
       {showCookbook && <Cookbook onClose={() => setShowCookbook(false)} />}
       {showStatus && <Status me={me} onClose={() => setShowStatus(false)} />}
