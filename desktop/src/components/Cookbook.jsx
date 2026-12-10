@@ -112,6 +112,13 @@ function Recipe({ id, onBack, onEdit }) {
     }, 1000);
     return () => clearInterval(t);
   }, [timers]);
+  // keep the screen on while a recipe is open (Chromium Screen Wake Lock); re-take it when the window comes back
+  useEffect(() => {
+    let lock = null; let gone = false;
+    const take = async () => { try { if (!gone && document.visibilityState === 'visible' && navigator.wakeLock) lock = await navigator.wakeLock.request('screen'); } catch { /* not allowed */ } };
+    take(); document.addEventListener('visibilitychange', take);
+    return () => { gone = true; document.removeEventListener('visibilitychange', take); lock?.release().catch(() => {}); };
+  }, []);
   const zoom = (v) => { const n = Math.round(Math.min(2.5, Math.max(1, v)) * 20) / 20; setK(n); localStorage.setItem('recipe:scale', String(n)); };
   if (!r) return <><Head title="" onBack={onBack} /><div style={{ padding: 20, color: err ? 'var(--danger)' : 'var(--text-dim)' }}>{err || 'Loading…'}</div></>;
 
