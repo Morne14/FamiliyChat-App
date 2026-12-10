@@ -279,6 +279,10 @@ export const jarvisGetSettings = async () => rpc('fc_jarvis_get_settings');
 export const jarvisSaveSettings = async ({ enabled, voiceReplies, morningBrief, briefTime, showProvider }) =>
   rpc('fc_jarvis_save_settings', { p_enabled: enabled, p_voice: voiceReplies, p_brief: morningBrief, p_brief_time: briefTime, p_show_provider: showProvider });
 export const jarvisMemories = async () => rpc('fc_jarvis_memories');
+// proactive alerts (jarvis-alerts.sql)
+export const jarvisAlertSettings = async () => rpc('fc_jarvis_alert_settings');
+export const jarvisSaveAlertSettings = async ({ alerts, kinds, quietFrom, quietTo, eveningTime }) =>
+  rpc('fc_jarvis_save_alert_settings', { p_alerts: alerts, p_kinds: kinds, p_quiet_from: quietFrom, p_quiet_to: quietTo, p_evening: eveningTime });
 export const jarvisDeleteMemory = async (id) => rpc('fc_jarvis_delete_memory', { p_id: id ?? null });
 export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });

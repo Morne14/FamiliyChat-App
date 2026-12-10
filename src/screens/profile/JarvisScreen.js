@@ -6,7 +6,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
-  jarvisGetSettings, jarvisSaveSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisOpenChat, jarvisUsage,
+  jarvisGetSettings, jarvisSaveSettings, jarvisAlertSettings, jarvisSaveAlertSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisOpenChat, jarvisUsage,
 } from '../../api/chat.api';
 
 const TOOL_NAMES = {
@@ -18,6 +18,16 @@ const TOOL_NAMES = {
 const LEVEL = { owner: 'Owner', adult: 'Adult', child: 'Child' };
 const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+const ALERT_KINDS = [
+  ['task_soon', 'Coming up', 'A task starts in 30 min and its steps aren’t done'],
+  ['overdue', 'Overdue tasks', 'At midday, with one tap to move them to tomorrow'],
+  ['assigned_done', 'Finished tasks', 'When someone finishes a task you gave them'],
+  ['birthday', 'Birthdays', '3 days ahead, from the calendar and what Jarvis remembers'],
+  ['no_dinner', 'Dinner', 'At 4pm if tomorrow has no dinner on the meal plan'],
+  ['budget', 'Budget', 'When a category passes 90% or 100% this month'],
+  ['evening', 'Evening preview', 'Tomorrow’s calendar, tasks and dinner'],
+];
+
 export default function JarvisScreen({ navigation }) {
   const { colors } = useTheme();
   const s = styles(colors);
@@ -26,12 +36,15 @@ export default function JarvisScreen({ navigation }) {
   const [usage, setUsage] = useState(null);
   const [briefTime, setBriefTime] = useState('07:00');
   const [refreshing, setRefreshing] = useState(false);
+  const [al, setAl] = useState(null);              // proactive alert settings
+  const [times, setTimes] = useState({});
 
   const load = useCallback(async () => {
     try {
       const [a, m] = await Promise.all([jarvisGetSettings(), jarvisMemories()]);
       setSt(a); setMem(m || []); setBriefTime(a.briefTime);
       if (a.level === 'owner') jarvisUsage().then(setUsage).catch(() => {});
+      jarvisAlertSettings().then((x) => { setAl(x); setTimes({ quietFrom: x.quietFrom, quietTo: x.quietTo, eveningTime: x.eveningTime }); }).catch(() => {});
     } catch (e) { logError('screens/profile/JarvisScreen.js', e); Alert.alert('Couldn’t load Jarvis', e.message || 'Try again.'); }
     setRefreshing(false);
   }, []);
@@ -48,6 +61,17 @@ export default function JarvisScreen({ navigation }) {
     if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) { Alert.alert('Time', 'Use 24-hour time, like 07:00'); setBriefTime(st.briefTime); return; }
     if (t !== st.briefTime) save({ briefTime: t });
   };
+  const saveAl = async (patch) => {
+    const next = { ...al, ...patch };
+    setAl(next);
+    try { setAl(await jarvisSaveAlertSettings(next)); } catch (e) { Alert.alert('Couldn’t save', e.message || 'Try again.'); load(); }
+  };
+  const saveAlTime = (k) => {
+    const t = (times[k] || '').trim().padStart(5, '0');
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) { Alert.alert('Time', 'Use 24-hour time, like 21:30'); setTimes((x) => ({ ...x, [k]: al[k] })); return; }
+    if (t !== al[k]) saveAl({ [k]: t });
+  };
+  const toggleKind = (k) => saveAl({ kinds: al.kinds.includes(k) ? al.kinds.filter((x) => x !== k) : [...al.kinds, k] });
   const openChat = async () => {
     try { const { id } = await jarvisOpenChat(); navigation.navigate('Chat', { conversationId: id, title: 'Jarvis' }); }
     catch (e) { Alert.alert('Jarvis', e.message || 'Could not open the chat'); }
@@ -102,6 +126,29 @@ export default function JarvisScreen({ navigation }) {
         )}
         <Row label="Show which AI answered" sub="Adds a small note under each reply" value={st.showProvider} onChange={(v) => save({ showProvider: v })} />
       </View>
+
+      {al && !al.child && <>
+        <Text style={s.section}>Jarvis messages you first</Text>
+        <View style={s.card}>
+          <Row label="Alerts" sub={`Jarvis tells you when something needs you. At most 5 a day${al.alerts ? ` (${al.today} so far today)` : ''}, never in quiet hours. No AI cost.`}
+            value={al.alerts} onChange={(v) => saveAl({ alerts: v })} />
+          {al.alerts && <>
+            {ALERT_KINDS.map(([k, label, sub]) => <Row key={k} label={label} sub={sub} value={al.kinds.includes(k)} onChange={() => toggleKind(k)} />)}
+            {al.kinds.includes('evening') && (
+              <View style={s.row}>
+                <Text style={[s.label, { flex: 1 }]}>Evening preview time</Text>
+                <TextInput style={s.time} value={times.eveningTime} onChangeText={(v) => setTimes((x) => ({ ...x, eveningTime: v }))} onEndEditing={() => saveAlTime('eveningTime')} keyboardType="numbers-and-punctuation" maxLength={5} />
+              </View>
+            )}
+            <View style={s.row}>
+              <Text style={[s.label, { flex: 1 }]}>Quiet hours</Text>
+              <TextInput style={s.time} value={times.quietFrom} onChangeText={(v) => setTimes((x) => ({ ...x, quietFrom: v }))} onEndEditing={() => saveAlTime('quietFrom')} keyboardType="numbers-and-punctuation" maxLength={5} />
+              <Text style={s.sub}>to</Text>
+              <TextInput style={s.time} value={times.quietTo} onChangeText={(v) => setTimes((x) => ({ ...x, quietTo: v }))} onEndEditing={() => saveAlTime('quietTo')} keyboardType="numbers-and-punctuation" maxLength={5} />
+            </View>
+          </>}
+        </View>
+      </>}
 
       <Text style={s.section}>What Jarvis can do for you ({LEVEL[st.level] || st.level})</Text>
       <View style={s.card}>
