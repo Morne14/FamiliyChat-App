@@ -105,7 +105,7 @@ try {
   const pend = JSON.parse(calls[1].messages.at(-1).content[0].content);
   ok(pend.pending && pend.action_id, 'create_event returns pending + action id');
   ok(/group chat/.test(calls[0].system), 'Claude is told it is in a group');
-  ok(!calls[0].messages[0].content.split('asks:')[1].includes('@jarvis'), '@jarvis is turned into a name in the question');
+  ok(![].concat(calls[0].messages[0].content).map((b) => b.text ?? b).join('').split('asks:')[1].includes('@jarvis'), '@jarvis is turned into a name in the question');
   ok(r.job.kind === 'mention', 'job is a mention');
   ok((await one(`select count(*)::int n from familychat."CalendarEvent" where title='Dentist' and "createdAt" > now() - interval '1 minute'`)).n === 0, 'nothing in the calendar before Approve');
 

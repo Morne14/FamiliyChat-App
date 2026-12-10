@@ -59,8 +59,10 @@ BEGIN
   PERFORM familychat.fc_require_active();
   IF jsonb_typeof(p_task) <> 'object' THEN RAISE EXCEPTION 'Bad task'; END IF;
   v_list := coalesce(p_task->>'listId', (SELECT "listId" FROM "Task" WHERE id = p_id));
-  IF v_list IS NULL THEN   -- default: my first list
-    SELECT id INTO v_list FROM "TaskList" WHERE scope = 'FAMILY' OR "ownerId" = v_me ORDER BY ("ownerId" = v_me AND scope = 'PRIVATE') DESC, "createdAt" LIMIT 1;
+  IF v_list IS NULL THEN   -- default: the private list I last added a task to, else my first private list, else a family list
+    SELECT l.id INTO v_list FROM "TaskList" l WHERE l.scope = 'FAMILY' OR l."ownerId" = v_me
+    ORDER BY (l."ownerId" = v_me AND l.scope = 'PRIVATE') DESC,
+             (SELECT max(t."createdAt") FROM "Task" t WHERE t."listId" = l.id AND t."createdBy" = v_me) DESC NULLS LAST, l."createdAt" LIMIT 1;
     IF v_list IS NULL THEN INSERT INTO "TaskList" ("ownerId", scope, name) VALUES (v_me, 'PRIVATE', 'My tasks') RETURNING id INTO v_list; END IF;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM "TaskList" WHERE id = v_list AND (scope = 'FAMILY' OR "ownerId" = v_me)) THEN RAISE EXCEPTION 'List not found'; END IF;
