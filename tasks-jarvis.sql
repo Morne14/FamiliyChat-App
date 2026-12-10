@@ -57,22 +57,62 @@ BEGIN
 END $$;
 
 -- ---------- the morning brief ----------
+-- motivational quotes for the morning brief: one per day, same for everyone, cycles through the list
+CREATE OR REPLACE FUNCTION familychat.jarvis_quote(p_day date) RETURNS text LANGUAGE sql IMMUTABLE AS $q$
+  SELECT q[1 + (p_day - date '2026-01-01') % array_length(q, 1)] FROM (SELECT ARRAY[
+    '“The secret of getting ahead is getting started.” — Mark Twain',
+    '“It always seems impossible until it’s done.” — Nelson Mandela',
+    '“Well done is better than well said.” — Benjamin Franklin',
+    '“You miss 100% of the shots you don’t take.” — Wayne Gretzky',
+    '“Whether you think you can, or you think you can’t — you’re right.” — Henry Ford',
+    '“The best way out is always through.” — Robert Frost',
+    '“Do what you can, with what you have, where you are.” — Theodore Roosevelt',
+    '“Action is the foundational key to all success.” — Pablo Picasso',
+    '“Quality is not an act, it is a habit.” — Aristotle',
+    '“It does not matter how slowly you go as long as you do not stop.” — Confucius',
+    '“Energy and persistence conquer all things.” — Benjamin Franklin',
+    '“Nothing will work unless you do.” — Maya Angelou',
+    '“Simplicity is the ultimate sophistication.” — Leonardo da Vinci',
+    '“Small deeds done are better than great deeds planned.” — Peter Marshall',
+    '“Begin, be bold, and venture to be wise.” — Horace',
+    '“The future depends on what you do today.” — Mahatma Gandhi',
+    '“If you are going through hell, keep going.” — Winston Churchill',
+    '“Discipline is the bridge between goals and accomplishment.” — Jim Rohn',
+    '“Either you run the day or the day runs you.” — Jim Rohn',
+    '“What you do today can improve all your tomorrows.” — Ralph Marston',
+    '“Focus on being productive instead of busy.” — Tim Ferriss',
+    '“The man who moves a mountain begins by carrying away small stones.” — Confucius',
+    '“Done is better than perfect.” — Sheryl Sandberg',
+    '“Courage is grace under pressure.” — Ernest Hemingway',
+    '“Act as if what you do makes a difference. It does.” — William James',
+    '“Great things are done by a series of small things brought together.” — Vincent van Gogh',
+    '“The way to get started is to quit talking and begin doing.” — Walt Disney',
+    '“He who has a why to live can bear almost any how.” — Friedrich Nietzsche',
+    '“Opportunity is missed by most people because it is dressed in overalls and looks like work.” — Thomas Edison',
+    '“Keep your face always toward the sunshine, and shadows will fall behind you.” — Walt Whitman',
+    '“With the new day comes new strength and new thoughts.” — Eleanor Roosevelt',
+    '“Do the hard jobs first. The easy jobs will take care of themselves.” — Dale Carnegie'
+  ] q) x
+$q$;
+
 CREATE OR REPLACE FUNCTION familychat.jarvis_brief_text(p_user text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public' AS $$
 DECLARE v_tz text := familychat.task_tz(p_user); v_from timestamptz; v_to timestamptz; v_ev jsonb; v_view jsonb; v_lines text[] := '{}';
-        e jsonb; v_name text; n int;
+        e jsonb; v_name text; n int; v_rem int := 0;
 BEGIN
   SELECT split_part(name, ' ', 1) INTO v_name FROM "User" WHERE id = p_user;
   v_from := (date_trunc('day', now() AT TIME ZONE v_tz)) AT TIME ZONE v_tz;
   v_to := v_from + interval '1 day';
   PERFORM set_config('request.jwt.claim.sub', p_user, true);
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true);
-  v_lines := v_lines || ('☀️ Good morning ' || v_name || ' — ' || to_char(now() AT TIME ZONE v_tz, 'FMDay FMDD FMMonth'));
+  -- every list line has the same shape:  • 08:00 · Title   /   • All day · Title   (priority as a coloured dot at the end)
+  v_lines := v_lines || ('☀️ Good morning ' || v_name || ' — ' || to_char(now() AT TIME ZONE v_tz, 'FMDay FMDD FMMonth'))
+                     || ('💬 ' || familychat.jarvis_quote((now() AT TIME ZONE v_tz)::date));
 
   BEGIN v_ev := coalesce(public.fc_cal_list(v_from, v_to)->'events', '[]'); EXCEPTION WHEN OTHERS THEN v_ev := '[]'; END;
   IF jsonb_array_length(v_ev) > 0 THEN
-    v_lines := v_lines || E'\n📅 Calendar'::text;
+    v_lines := v_lines || (E'\n📅 Calendar (' || jsonb_array_length(v_ev) || ')');
     FOR e IN SELECT * FROM jsonb_array_elements(v_ev) LIMIT 8 LOOP
-      v_lines := v_lines || ('  ' || CASE WHEN (e->>'allDay')::boolean THEN 'all day' ELSE to_char((e->>'startsAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || '  ' || coalesce(e->>'title', ''));
+      v_lines := v_lines || ('• ' || CASE WHEN (e->>'allDay')::boolean THEN 'All day' ELSE to_char((e->>'startsAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || ' · ' || coalesce(e->>'title', ''));
     END LOOP;
   END IF;
 
@@ -80,28 +120,34 @@ BEGIN
   n := jsonb_array_length(coalesce(v_view->'sections'->'today', '[]'));
   IF n > 0 THEN
     v_lines := v_lines || (E'\n✅ Today (' || n || ')');
-    FOR e IN SELECT * FROM jsonb_array_elements(v_view->'sections'->'today') LIMIT 10 LOOP
-      v_lines := v_lines || ('  ' || CASE WHEN (e->>'allDay')::boolean THEN '•' ELSE to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || '  '
-        || repeat('!', coalesce((e->>'priority')::int, 0)) || CASE WHEN (e->>'priority')::int > 0 THEN ' ' ELSE '' END || (e->>'title')
-        || CASE WHEN e->>'assigneeId' IS NOT NULL AND e->>'assigneeId' <> p_user THEN '  → ' || coalesce(e->>'assigneeName', '') ELSE '' END);
+    -- timed tasks first in time order, then all-day ones by priority
+    FOR e IN SELECT x FROM jsonb_array_elements(v_view->'sections'->'today') x
+             ORDER BY (x->>'allDay')::boolean, CASE WHEN NOT (x->>'allDay')::boolean THEN (x->>'dueAt')::timestamptz END, (x->>'priority')::int DESC LIMIT 10 LOOP
+      v_lines := v_lines || ('• ' || CASE WHEN (e->>'allDay')::boolean THEN 'All day' ELSE to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END
+        || ' · ' || (e->>'title')
+        || CASE (e->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END
+        || CASE WHEN e->>'assigneeId' IS NOT NULL AND e->>'assigneeId' <> p_user THEN ' → ' || coalesce(e->>'assigneeName', '') ELSE '' END);
     END LOOP;
   END IF;
   n := jsonb_array_length(coalesce(v_view->'sections'->'overdue', '[]'));
   IF n > 0 THEN
     v_lines := v_lines || (E'\n⚠️ Overdue (' || n || ')');
     FOR e IN SELECT * FROM jsonb_array_elements(v_view->'sections'->'overdue') LIMIT 6 LOOP
-      v_lines := v_lines || ('  • ' || (e->>'title') || '  (' || to_char(CASE WHEN (e->>'allDay')::boolean THEN (e->>'dueAt')::timestamptz AT TIME ZONE 'UTC' ELSE (e->>'dueAt')::timestamptz AT TIME ZONE v_tz END, 'Dy DD Mon') || ')');
+      v_lines := v_lines || ('• ' || to_char(CASE WHEN (e->>'allDay')::boolean THEN (e->>'dueAt')::timestamptz AT TIME ZONE 'UTC' ELSE (e->>'dueAt')::timestamptz AT TIME ZONE v_tz END, 'Dy DD Mon')
+        || ' · ' || (e->>'title') || CASE (e->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END);
     END LOOP;
-    v_lines := v_lines || 'Tap “Move overdue to today” in Planner → Tasks, or tell me what to do with them.'::text;
+    v_lines := v_lines || 'Tip: tap “Move all to today” in Planner → Tasks, or ask me to sort them.'::text;
   END IF;
+  FOR e IN SELECT jsonb_build_object('text', text, 'dueAt', "dueAt") FROM "JarvisReminder" WHERE "userId" = p_user AND "sentAt" IS NULL AND "dueAt" < v_to ORDER BY "dueAt" LOOP
+    IF v_rem = 0 THEN v_lines := v_lines || E'\n⏰ Reminders'::text; END IF;
+    v_rem := v_rem + 1;
+    v_lines := v_lines || ('• ' || to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') || ' · ' || (e->>'text'));
+  END LOOP;
   n := jsonb_array_length(coalesce(v_view->'sections'->'tomorrow', '[]'));
   IF n > 0 THEN v_lines := v_lines || (E'\n🗓 Tomorrow: ' || n || ' task' || CASE WHEN n > 1 THEN 's' ELSE '' END); END IF;
   IF jsonb_array_length(v_ev) = 0 AND coalesce(jsonb_array_length(v_view->'sections'->'today'), 0) = 0 AND coalesce(jsonb_array_length(v_view->'sections'->'overdue'), 0) = 0 THEN
     v_lines := v_lines || E'\nNothing planned today. Enjoy it 🙂'::text;
   END IF;
-  FOR e IN SELECT jsonb_build_object('text', text, 'dueAt', "dueAt") FROM "JarvisReminder" WHERE "userId" = p_user AND "sentAt" IS NULL AND "dueAt" < v_to ORDER BY "dueAt" LOOP
-    v_lines := v_lines || ('⏰ ' || to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') || '  ' || (e->>'text'));
-  END LOOP;
   RETURN array_to_string(v_lines, E'\n');
 END $$;
 
