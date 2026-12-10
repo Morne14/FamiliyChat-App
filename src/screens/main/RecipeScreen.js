@@ -13,7 +13,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSignedUrl, resolveMediaUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
-import { recipeGet, recipeFavorite, recipeCooked, recipeCookedDelete, recipeToGroceries, recipeDelete, recipeUpload, recipeForget } from '../../api/cookbook.api';
+import { recipeGet, recipeFavorite, recipeCooked, recipeCookedDelete, recipeToGroceries, recipeDelete, recipeUpload, recipeForget, mealSet } from '../../api/cookbook.api';
 import { showIngredient, ingredientText, minutesLabel, clock, timerLabel, sections, niceQty } from '../../utils/recipe';
 
 // One recipe, made for the kitchen: the screen stays on, text grows (A+ or pinch) up to 2.5×, amounts follow the servings,
@@ -44,6 +44,7 @@ export default function RecipeScreen({ navigation, route }) {
   const [made, setMade] = useState(null);           // "I made it" form
   const [showCard, setShowCard] = useState(false);
   const [sound, setSound] = useState(null);
+  const [plan, setPlan] = useState(false);          // "Plan it" day picker
   const pinch = useRef(null);
   const s = styles(colors, scale);
 
@@ -121,6 +122,15 @@ export default function RecipeScreen({ navigation, route }) {
       catch (e) { Alert.alert('Could not add', e.message); }
     } },
   ]);
+  // put this recipe on a day's dinner (or lunch) in the family meal plan
+  const planOn = async (offset, slot) => {
+    const d = new Date(); d.setDate(d.getDate() + offset);
+    const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    setPlan(false);
+    try { await mealSet(null, { day, slot, recipeId: id, servings: servings || undefined });
+      Alert.alert('Planned', `${r.title} is on ${offset === 0 ? 'today' : offset === 1 ? 'tomorrow' : d.toLocaleDateString(undefined, { weekday: 'long' })} (${slot}). See Cookbook → This week.`); }
+    catch (e) { Alert.alert('Not planned', e.message); }
+  };
   const share = () => navigation.navigate('ShareToChat', { share: { type: 'text', uris: [],
     text: `🍳 ${r.title}${r.by ? ` (from ${r.by})` : ''}\n\n${r.ingredients.map((i) => `• ${ingredientText(i, factor, units)}`).join('\n')}\n\nFull recipe in Cookbook 📖` } });
   const more = () => Alert.alert(r.title, undefined, [
@@ -246,7 +256,23 @@ export default function RecipeScreen({ navigation, route }) {
           <View style={s.actions}>
             <TouchableOpacity style={s.action} onPress={() => setMade({ rating: 0, note: '', photo: null, saving: false })}><Ionicons name="checkmark-circle-outline" size={22} color={colors.primary} /><Text style={s.pillText}>I made it</Text></TouchableOpacity>
             <TouchableOpacity style={s.action} onPress={groceries}><Ionicons name="cart-outline" size={22} color={colors.primary} /><Text style={s.pillText}>Add to Groceries</Text></TouchableOpacity>
+            <TouchableOpacity style={s.action} onPress={() => setPlan(true)}><Ionicons name="calendar-outline" size={22} color={colors.primary} /><Text style={s.pillText}>Plan it</Text></TouchableOpacity>
           </View>
+          <Modal visible={plan} transparent animationType="fade" onRequestClose={() => setPlan(false)}>
+            <TouchableOpacity style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 24 }} activeOpacity={1} onPress={() => setPlan(false)}>
+              <View style={{ backgroundColor: colors.background, borderRadius: 16, padding: 16 }}>
+                <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', marginBottom: 4 }}>Cook it when?</Text>
+                <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: 10 }}>Goes on the family meal plan as dinner{servings ? ` for ${servings}` : ''}. Long-press a day for lunch.</Text>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                  {[0, 1, 2, 3, 4, 5, 6].map((o) => { const d = new Date(); d.setDate(d.getDate() + o); return (
+                    <TouchableOpacity key={o} onPress={() => planOn(o, 'dinner')} onLongPress={() => planOn(o, 'lunch')}
+                      style={{ paddingHorizontal: 14, paddingVertical: 10, borderRadius: 14, borderWidth: 1, borderColor: colors.primary }}>
+                      <Text style={{ color: colors.text, fontWeight: '700' }}>{o === 0 ? 'Today' : o === 1 ? 'Tomorrow' : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' })}</Text>
+                    </TouchableOpacity>); })}
+                </View>
+              </View>
+            </TouchableOpacity>
+          </Modal>
           {r.sourceUrl && <TouchableOpacity onPress={() => Linking.openURL(r.sourceUrl)}><Text style={s.small} numberOfLines={1}>Source: {r.sourceUrl}</Text></TouchableOpacity>}
 
           {r.log?.length > 0 && <Text style={s.h2}>Family notes</Text>}

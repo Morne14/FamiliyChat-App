@@ -8,6 +8,8 @@ import { useSignedUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
 import { recipeList } from '../../api/cookbook.api';
 import { minutesLabel } from '../../utils/recipe';
+import MealWeek from '../../components/cookbook/MealWeek';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // The family cookbook: everyone's recipes in one place. Search, tags, favourites; + to add from a link, photo, text or Jarvis.
 function Thumb({ item, s, colors, onPress }) {
@@ -36,6 +38,9 @@ export default function CookbookScreen({ navigation }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState(null);
   const [refreshing, setRefreshing] = useState(false);
+  const [tab, setTab] = useState('recipes');         // 'recipes' | 'week' (remembered)
+  useEffect(() => { AsyncStorage.getItem('cookbook:tab').then((t) => t && setTab(t)).catch(() => {}); }, []);
+  const switchTab = (t) => { setTab(t); AsyncStorage.setItem('cookbook:tab', t).catch(() => {}); };
   const req = useRef(0);
 
   const load = useCallback(async (before = null) => {
@@ -67,8 +72,15 @@ export default function CookbookScreen({ navigation }) {
     <SafeAreaView style={s.root} edges={['top']}>
       <View style={s.header}>
         <Text style={s.headerTitle}>Cookbook</Text>
-        <Text style={s.count}>{data ? `${data.total} recipe${data.total === 1 ? '' : 's'}` : ''}</Text>
+        <View style={s.seg}>
+          {[['recipes', 'Recipes'], ['week', 'This week']].map(([k, l]) => (
+            <TouchableOpacity key={k} style={[s.segBtn, tab === k && s.segOn]} onPress={() => switchTab(k)}>
+              <Text style={[s.segText, tab === k && { color: '#fff' }]}>{l}{k === 'recipes' && data ? ` · ${data.total}` : ''}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
       </View>
+      {tab === 'week' ? <MealWeek navigation={navigation} /> : <>
       <View style={{ paddingHorizontal: 12 }}>
         <View style={s.search}>
           <Ionicons name="search" size={18} color={colors.textTertiary} />
@@ -119,6 +131,7 @@ export default function CookbookScreen({ navigation }) {
       <TouchableOpacity style={s.fab} onPress={add} accessibilityLabel="Add a recipe">
         <Ionicons name="add" size={30} color="#fff" />
       </TouchableOpacity>
+      </>}
     </SafeAreaView>
   );
 }
@@ -126,9 +139,13 @@ export default function CookbookScreen({ navigation }) {
 const styles = (c) => StyleSheet.create({
   root: { flex: 1, backgroundColor: c.background },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  header: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 10 },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, paddingVertical: 10 },
   headerTitle: { color: c.text, fontSize: 22, fontWeight: '700' },
   count: { color: c.textTertiary, fontSize: 13 },
+  seg: { flexDirection: 'row', backgroundColor: c.surface, borderRadius: 16, padding: 2 },
+  segBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  segOn: { backgroundColor: c.primary },
+  segText: { color: c.text, fontSize: 13, fontWeight: '700' },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.surface, borderRadius: 12, paddingHorizontal: 12 },
   searchInput: { flex: 1, color: c.text, fontSize: 15, paddingVertical: 10 },
   chips: { gap: 6, paddingVertical: 8 },

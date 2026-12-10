@@ -66,3 +66,9 @@ export const recipeImportPhoto = async (uri) => {
   const { path } = await recipeUpload(uri, 'image/jpeg');
   return invoke({ imagePath: path });
 };
+
+// Weekly meal plan (meal-plan.sql). Days are plain YYYY-MM-DD dates.
+export const mealWeek = (from = null, days = 7) => rpc('fc_meal_week', { p_from: from, p_days: days });
+export const mealSet = (id, meal) => rpc('fc_meal_set', { p_id: id || null, p_meal: meal });
+export const mealDelete = (id) => rpc('fc_meal_delete', { p_id: id });
+export const mealToGroceries = (from, to) => rpc('fc_meal_to_groceries', { p_from: from, p_to: to });
