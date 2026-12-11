@@ -124,7 +124,6 @@ export default function JarvisScreen({ navigation }) {
             <TextInput style={s.time} value={briefTime} onChangeText={setBriefTime} onEndEditing={saveTime} keyboardType="numbers-and-punctuation" maxLength={5} />
           </View>
         )}
-        <Row label="Show which AI answered" sub="Adds a small note under each reply" value={st.showProvider} onChange={(v) => save({ showProvider: v })} />
       </View>
 
       {al && !al.child && <>
