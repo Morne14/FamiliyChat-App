@@ -221,7 +221,7 @@ BEGIN
   IF v_url IS NULL THEN
     UPDATE "JarvisJob" SET status = 'off', "finishedAt" = now() WHERE id = p_job;
     PERFORM familychat.jarvis_post(j."conversationId",
-      'I''m not switched on yet: my AI brain still needs its key. Reminders already work though, and so does the morning brief.', j."messageId");
+      'I''m still half asleep 😴 My brain isn''t switched on yet, but reminders and the morning brief already work.', j."messageId");
     RETURN;
   END IF;
   PERFORM net.http_post(url := v_url, body := jsonb_build_object('job_id', p_job),
@@ -386,7 +386,7 @@ BEGIN
   IF NOT FOUND THEN RETURN NULL; END IF;
   UPDATE "JarvisJob" SET status = CASE WHEN p_status IN ('done', 'failed') THEN p_status ELSE 'failed' END, error = p_error, provider = p_provider, model = p_model,
          "inputTokens" = p_in, "outputTokens" = p_out, "latencyMs" = p_latency, "costMicros" = p_cost_micros, "finishedAt" = now() WHERE id = p_job;
-  v_msg := familychat.jarvis_post(j."conversationId", coalesce(nullif(btrim(p_reply), ''), 'Jarvis is having a moment, try again.'), j."messageId");
+  v_msg := familychat.jarvis_post(j."conversationId", coalesce(nullif(btrim(p_reply), ''), 'Oops, my brain hiccupped 🤖💫 Give it another go in a moment?'), j."messageId");
   RETURN v_msg;
 END $$;
 
@@ -612,7 +612,7 @@ BEGIN
   FOR r IN UPDATE "JarvisJob" SET status = 'failed', error = 'timed out', "finishedAt" = now()
            WHERE (status = 'running' AND "startedAt" < now() - interval '3 minutes') OR (status = 'queued' AND "createdAt" < now() - interval '10 minutes')
            RETURNING * LOOP
-    PERFORM familychat.jarvis_post(r."conversationId", 'Jarvis is having a moment, try again.', r."messageId");
+    PERFORM familychat.jarvis_post(r."conversationId", 'Oops, my brain hiccupped 🤖💫 Give it another go in a moment?', r."messageId");
   END LOOP;
   UPDATE "JarvisAction" SET status = 'expired' WHERE status = 'pending' AND now() > coalesce("expiresAt", "createdAt" + interval '10 minutes');
   DELETE FROM "JarvisReminder" WHERE "sentAt" < now() - interval '30 days';

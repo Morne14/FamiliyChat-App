@@ -89,10 +89,10 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok(dm.length === 1 && dm[0].kind === 'dm', 'DM to Jarvis: answered');
     ok(dm[0].status === 'off', 'with no AI key yet the job is marked off (not left hanging)');
     const offMsg = await one(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' order by "createdAt" desc limit 1`, [dmK]);
-    ok(/not switched on yet/.test(offMsg?.content || ''), 'Jarvis explains it is not switched on yet');
+    ok(/switched on yet/.test(offMsg?.content || ''), 'Jarvis explains it is not switched on yet');
     const jarvisMsgs = await one(`select count(*)::int n from familychat."JarvisJob" j join familychat."Message" m on m.id=j."messageId" where m."senderId"='jarvis'`);
     ok(jarvisMsgs.n === 0, "Jarvis's own messages never trigger Jarvis (no loops)");
-    await c.query(`insert into familychat."JarvisSettings"("userId",enabled) values($1,false)`, [CHANEL]);
+    await c.query(`insert into familychat."JarvisSettings"("userId",enabled) values($1,false) on conflict ("userId") do update set enabled=false`, [CHANEL]);
     ok((await jobsFor(await send(CHANEL, grp, '@jarvis hi'))).length === 0, 'switched off: no job');
 
     console.log('Ask Jarvis');

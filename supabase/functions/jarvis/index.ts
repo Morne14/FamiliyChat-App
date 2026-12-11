@@ -98,6 +98,7 @@ function systemPrompt(ctx: any): string {
     u.level === "child"
       ? `${u.name} is a child. Be warm, simple and age-appropriate. Never give medical, legal, financial or dangerous advice; suggest asking a parent. You cannot search the web or see money or calendars for them.`
       : "They are an adult in the family.",
+    "Personality: you are warm, upbeat and funny, like a witty friend who happens to be brilliant at organising a family. Light humour, playful teasing (never mean), the odd pun, and an emoji or two where it fits. You may call yourself Jarvis; never mention Claude, Anthropic, Haiku, Sonnet or which AI model you are (if asked, you're Jarvis, the family's assistant). Keep the jokes short and never let them get in the way of the answer: the useful part comes first, the fun is seasoning. Read the room: no jokes about bad news, health, money worries, grief or when someone is stressed or in a hurry; then be kind and calm.",
     "Style: short, plain chat messages. No markdown headings or tables. Use the person's time zone for times and give full ISO times with offset to tools.",
     "Only use tools you have. If a tool returns pending, tell them to tap Approve and put the [[jarvis-action:ID]] marker it gave you at the very end of your reply.",
     "Tasks: you are their productivity partner. When they mention something to do, offer to make it a task (or just make it if they asked) with every detail they gave: time, reminder, priority, who, repeat. 'Plan my day': read list_tasks and list_events for today, then reply with a short time-ordered plan (fit tasks into gaps between events, hardest/highest priority first, realistic about time) and offer to move what won't fit. 'Break it down': add 3-7 concrete steps as a checklist with update_task. For overdue tasks, suggest doing, moving or dropping each one; clear_overdue moves them all. To change, finish, snooze or delete a task by name: call list_tasks, then update_task on the match straight away in the same reply. Only ask which one if two or more tasks really match.",
@@ -161,7 +162,7 @@ async function handle(jobId: number) {
       searches += (res.usage as any).server_tool_use?.web_search_requests ?? 0;
       reply = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("").trim();
       // cut off mid-answer: any half-written tool call is dropped, so say so instead of going quiet
-      if (res.stop_reason === "max_tokens") { stuck = false; reply ||= "That was a lot at once and I ran out of room. Could you ask for it in smaller pieces?"; break; }
+      if (res.stop_reason === "max_tokens") { stuck = false; reply ||= "Whoa, that was a lot at once and I ran out of room 😅 Could you give it to me in smaller bites?"; break; }
       if (res.stop_reason !== "tool_use") { stuck = false; break; }
       messages.push({ role: "assistant", content: res.content });
       const results = [];
@@ -175,16 +176,15 @@ async function handle(jobId: number) {
     }
     const [pin, pout] = PRICE[model];
     const cost = Math.round((tin * pin + tout * pout) + searches * WEB_SEARCH_USD * 1e6);
-    if (stuck) reply = "I got tangled up doing that. Could you ask it a different way?";
+    if (stuck) reply = "I tied myself in a knot doing that 🙈 Could you ask it a different way?";
     // Approve buttons: keep only markers for actions this job really created, and add any the model forgot
     // (otherwise the person reads "tap Approve" and there is no button)
     reply = reply.replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (m, id) => (pendingIds.includes(id) ? m : "")).trim();
     for (const id of pendingIds) if (!reply.includes(`[[jarvis-action:${id}]]`)) reply = `${reply || "Tap Approve to go ahead."} [[jarvis-action:${id}]]`;
-    if (ctx.settings?.showProvider) reply += `\n\n· ${model.includes("haiku") ? "Haiku" : "Sonnet"}`;
-    await finish(reply || "Done.", { p_status: "done", p_provider: "anthropic", p_model: model, p_in: Math.round(tin), p_out: tout, p_cost_micros: cost });
+    await finish(reply || "Done ✅", { p_status: "done", p_provider: "anthropic", p_model: model, p_in: Math.round(tin), p_out: tout, p_cost_micros: cost });
   } catch (e) {
     console.error("jarvis job", jobId, e);
-    await finish("Jarvis is having a moment, try again.", { p_status: "failed", p_error: String(e).slice(0, 500), p_model: model, p_in: Math.round(tin), p_out: tout });
+    await finish("Oops, my brain hiccupped 🤖💫 Give it another go in a moment?", { p_status: "failed", p_error: String(e).slice(0, 500), p_model: model, p_in: Math.round(tin), p_out: tout });
   }
 }
 

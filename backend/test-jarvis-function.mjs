@@ -171,10 +171,10 @@ try {
   console.log('Failures');
   const quietErr = console.error; console.error = () => {};
   r = await run(MORNE, dmM, 'hi', [{ throw: 'overloaded' }]);
-  ok(r.job.status === 'failed' && /having a moment/.test(r.reply.content), 'Claude error → friendly reply, job marked failed');
+  ok(r.job.status === 'failed' && /brain hiccupped/.test(r.reply.content), 'Claude error → friendly reply, job marked failed');
   r = await run(MORNE, dmM, 'loop forever', Array(10).fill({ tool: 'list_memories' }));
   ok(calls.length === 6 && r.job.status === 'done', 'tool loop is capped at 6 turns', calls.length);
-  ok(/tangled/.test(r.reply.content), 'stuck loop gets an honest reply, not "Done."', r.reply.content);
+  ok(/tied myself in a knot/.test(r.reply.content), 'stuck loop gets an honest reply, not "Done."', r.reply.content);
   r = await run(CHANEL, dmC, '<voice>', [], 'AUDIO');
   ok(/voice notes/.test(r.reply.content) && calls.length === 0, 'voice note: polite answer, Claude not called');
   await c.query(`update familychat."JarvisConfig" set value='0.0001' where key='monthly_budget_usd'`);
