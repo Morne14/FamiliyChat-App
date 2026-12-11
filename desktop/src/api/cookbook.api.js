@@ -15,6 +15,7 @@ export const recipeDelete = (id) => rpc('fc_recipe_delete', { p_id: id });
 export const recipeFavorite = (id, on) => rpc('fc_recipe_favorite', { p_id: id, p_on: on });
 export const recipeToGroceries = (recipes) => rpc('fc_recipe_to_groceries', { p_recipes: recipes });
 
+export const recipeSetPhoto = (id, url) => rpc('fc_recipe_set_photo', { p_id: id, p_url: url });
 export const recipeUpload = async (file) => {
   const { data } = await supabase.auth.getSession();
   const me = data.session?.user?.id;

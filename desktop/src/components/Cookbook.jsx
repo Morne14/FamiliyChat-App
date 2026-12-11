@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { recipeList, recipeGet, recipeSave, recipeDelete, recipeFavorite, recipeToGroceries, recipeUpload, recipeImportUrl, recipeImportText, recipeImportPhoto } from '../api/cookbook.api';
+import { recipeList, recipeGet, recipeSave, recipeDelete, recipeFavorite, recipeToGroceries, recipeUpload, recipeImportUrl, recipeImportText, recipeImportPhoto, recipeSetPhoto } from '../api/cookbook.api';
 import { useSignedUrl } from '../utils/media';
 import MealWeek from './MealWeek';
 import { compressImage } from '../utils/imageCompress';
@@ -126,6 +126,7 @@ function Recipe({ id, onBack, onEdit }) {
     take(); document.addEventListener('visibilitychange', take);
     return () => { gone = true; document.removeEventListener('visibilitychange', take); lock?.release().catch(() => {}); };
   }, []);
+  const photoRef = useRef(null);
   const zoom = (v) => { const n = Math.round(Math.min(2.5, Math.max(1, v)) * 20) / 20; setK(n); localStorage.setItem('recipe:scale', String(n)); };
   if (!r) return <><Head title="" onBack={onBack} /><div style={{ padding: 20, color: err ? 'var(--danger)' : 'var(--text-dim)' }}>{err || 'Loading…'}</div></>;
 
@@ -167,7 +168,20 @@ function Recipe({ id, onBack, onEdit }) {
       <div style={{ flex: 1, overflowY: 'auto', padding: '0 24px 24px' }}
         onWheel={(e) => { if (e.ctrlKey) { e.preventDefault(); zoom(k + (e.deltaY < 0 ? 0.1 : -0.1)); } }}>
         <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
-          {r.photoUrl && <Pic url={r.photoUrl} style={{ width: 260, height: 190, borderRadius: 12, flexShrink: 0 }} />}
+          {(r.photoUrl || r.canEdit) && (
+            <div style={{ flexShrink: 0, textAlign: 'center' }}>
+              {r.photoUrl ? <Pic url={r.photoUrl} style={{ width: 260, height: 190, borderRadius: 12 }} />
+                : <div style={{ width: 260, height: 120, borderRadius: 12, background: 'var(--panel-2)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 36 }}>🖼</div>}
+              {r.canEdit && <>
+                <button className="icon-btn" style={{ marginTop: 6, fontSize: 13 }} onClick={() => photoRef.current?.click()}>{r.photoUrl ? 'Change picture' : 'Add a picture'}</button>
+                <input ref={photoRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={async (e) => {
+                  const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+                  try { setNotice('Saving picture…'); const { url } = await recipeUpload(await compressImage(f, { maxEdge: 1400, quality: 0.8 })); await recipeSetPhoto(id, url); setNotice('Picture saved ✓'); load(); }
+                  catch (er) { setNotice(er.message || 'Could not add the picture'); }
+                }} />
+              </>}
+            </div>
+          )}
           <div>
             <h1 style={{ margin: '0 0 6px', fontSize: fs(26) }}>{r.title}</h1>
             <div style={{ color: 'var(--text-dim)', fontSize: fs(13) }}>
@@ -313,7 +327,11 @@ function Edit({ id, onBack, onSaved }) {
           <div onClick={() => picRef.current?.click()} style={{ cursor: 'pointer' }} title="Change picture"><Pic url={d.photoUrl} style={{ width: 150, height: 120, borderRadius: 10 }} /></div>
           <input ref={picRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={async (e) => {
             const f = e.target.files?.[0]; if (!f) return;
-            try { const { url } = await recipeUpload(await compressImage(f, { maxEdge: 1400, quality: 0.8 })); setD((x) => ({ ...x, photoUrl: url })); } catch (er) { setErr(er.message); }
+            try {
+              const { url } = await recipeUpload(await compressImage(f, { maxEdge: 1400, quality: 0.8 })); setD((x) => ({ ...x, photoUrl: url }));
+              if (id) await recipeSetPhoto(id, url);   // existing recipe: the picture is saved at once
+            } catch (er) { setErr(er.message); }
+            e.target.value = '';
           }} />
           <div style={{ flex: 1 }}>
             <label style={lbl}>Name</label><input style={input} value={d.title} onChange={set('title')} />

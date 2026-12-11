@@ -161,8 +161,12 @@ const SYSTEM = "You turn recipes into structured data for a family cookbook. Kee
   "If the input has no recipe, set notARecipe.";
 
 async function askClaude(model: string, content: any[], user: string, what: string) {
-  const res = await claude.messages.create({ model, max_tokens: 4096, system: SYSTEM, tools: [RECIPE_TOOL as any],
-    tool_choice: { type: "tool", name: "save_recipe" }, messages: [{ role: "user", content }] });
+  // Sonnet 5.5 (photos) thinks first and refuses a forced tool_choice, so it gets "auto" plus a clear instruction.
+  // Haiku can be forced. Thinking also uses tokens, hence the larger budget for the photo model.
+  const forced = model === FAST;
+  const res = await claude.messages.create({ model, max_tokens: forced ? 4096 : 16000, system: SYSTEM, tools: [RECIPE_TOOL as any],
+    tool_choice: forced ? { type: "tool", name: "save_recipe" } : { type: "auto" },
+    messages: [{ role: "user", content: forced ? content : [...content, { type: "text", text: "Read the recipe above and answer only by calling save_recipe." }] }] });
   const [pin, pout] = PRICE[model];
   const cost = Math.round(res.usage.input_tokens * pin + res.usage.output_tokens * pout);
   await db.rpc("recipe_import_log", { p_user: user, p_what: what, p_model: model, p_in: res.usage.input_tokens, p_out: res.usage.output_tokens, p_cost: cost, p_ok: true, p_error: null });
