@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Switch, TextInput, Alert, ActivityIndicator, RefreshControl } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Switch, TextInput, Alert, ActivityIndicator, RefreshControl, Linking, AppState } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,13 +7,15 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
   jarvisGetSettings, jarvisSaveSettings, jarvisAlertSettings, jarvisSaveAlertSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisOpenChat, jarvisUsage,
+  googleStatus, googleConnectStart, googleSetScan, googleDisconnect,
 } from '../../api/chat.api';
 
 const TOOL_NAMES = {
   remember_fact: 'Remember things about you', set_reminder: 'Reminders', summarise_chat: 'Summarise chats',
   web_search: 'Search the web', list_tasks: 'Read your tasks', create_task: 'Add tasks', list_events: 'Read the calendar',
   create_event: 'Add calendar events (asks first)', money_summary: 'Budget summary', run_n8n_workflow: 'Run automations (asks first)',
-  home_status: 'Home security',
+  home_status: 'Home security', gmail_search: 'Read your Gmail (once connected)', find_free_time: 'Find free time in your Google Calendar',
+  google_create_event: 'Add Google Calendar events (asks first)',
 };
 const LEVEL = { owner: 'Owner', adult: 'Adult', child: 'Child' };
 const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -38,17 +40,38 @@ export default function JarvisScreen({ navigation }) {
   const [refreshing, setRefreshing] = useState(false);
   const [al, setAl] = useState(null);              // proactive alert settings
   const [times, setTimes] = useState({});
+  const [g, setG] = useState(null);                // Google account status
+  const [gBusy, setGBusy] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const [a, m] = await Promise.all([jarvisGetSettings(), jarvisMemories()]);
       setSt(a); setMem(m || []); setBriefTime(a.briefTime);
       if (a.level === 'owner') jarvisUsage().then(setUsage).catch(() => {});
+      googleStatus().then(setG).catch(() => {});
       jarvisAlertSettings().then((x) => { setAl(x); setTimes({ quietFrom: x.quietFrom, quietTo: x.quietTo, eveningTime: x.eveningTime }); }).catch(() => {});
     } catch (e) { logError('screens/profile/JarvisScreen.js', e); Alert.alert('Couldn’t load Jarvis', e.message || 'Try again.'); }
     setRefreshing(false);
   }, []);
   useFocusEffect(useCallback(() => { load(); }, [load]));
+  // coming back from the browser after connecting Google: refresh
+  useEffect(() => {
+    const sub = AppState.addEventListener('change', (x) => { if (x === 'active') googleStatus().then(setG).catch(() => {}); });
+    return () => sub.remove();
+  }, []);
+  const connectGoogle = async () => {
+    setGBusy(true);
+    try { await Linking.openURL(await googleConnectStart()); }
+    catch (e) { Alert.alert('Google', e.message || 'Could not open Google'); }
+    setGBusy(false);
+  };
+  const askConnect = () => Alert.alert('Connect Google',
+    'Google will show a warning that FamilyChat isn’t verified (it’s our private family app). Tap Advanced → Go to FamilyChat, then tick Gmail and Calendar.\n\nJarvis can only READ your mail (never send or delete) and add calendar events you approve. Nobody else in the family can see your mail.',
+    [{ text: 'Cancel' }, { text: 'Continue', onPress: connectGoogle }]);
+  const disconnectGoogle = () => Alert.alert('Disconnect Google?', 'Jarvis stops reading your mail and calendar, and Google is told to cancel his access.', [{ text: 'Cancel' }, {
+    text: 'Disconnect', style: 'destructive', onPress: async () => { try { setG(await googleDisconnect()); } catch (e) { Alert.alert('Google', e.message || 'Try again.'); } },
+  }]);
+  const setScan = async (v) => { setG((x) => ({ ...x, gmailScan: v })); try { setG(await googleSetScan(v)); } catch (e) { Alert.alert('Couldn’t save', e.message || 'Try again.'); load(); } };
 
   const save = async (patch) => {
     const next = { ...st, ...patch };
@@ -149,6 +172,43 @@ export default function JarvisScreen({ navigation }) {
         </View>
       </>}
 
+      {g?.allowed && <>
+        <Text style={s.section}>Google</Text>
+        <View style={s.card}>
+          {!g.connected ? (
+            <View style={s.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.label}>Connect your Google account</Text>
+                <Text style={s.sub}>Jarvis checks Gmail for bills, appointments and school notes and suggests tasks, finds free time and adds events to your Google Calendar. Only you see your mail.</Text>
+              </View>
+              <TouchableOpacity style={s.smallBtn} onPress={askConnect} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Connect Google">
+                <Text style={s.primaryText}>{gBusy ? '…' : 'Connect'}</Text>
+              </TouchableOpacity>
+            </View>
+          ) : <>
+            <View style={s.row}>
+              <Ionicons name="logo-google" size={18} color={g.needsReconnect ? (colors.warning || '#d98200') : colors.primary} />
+              <View style={{ flex: 1, marginLeft: 8 }}>
+                <Text style={s.label}>{g.email}</Text>
+                <Text style={[s.sub, g.needsReconnect && { color: colors.warning || '#d98200' }]}>
+                  {g.needsReconnect ? 'Google stopped letting Jarvis in. Reconnect to fix it.' : [g.gmail && 'Gmail (read-only)', g.calendar && 'Calendar'].filter(Boolean).join(' · ') || 'Nothing allowed'}
+                </Text>
+              </View>
+              {(g.needsReconnect || !g.gmail || !g.calendar) && (
+                <TouchableOpacity style={s.smallBtn} onPress={askConnect} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Reconnect Google">
+                  <Text style={s.primaryText}>Reconnect</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            {g.gmail && <Row label="Check my mail for things to do" sub={`At 8:00, 12:00 and 17:00 Jarvis suggests up to 4 tasks from new mail; you tap Approve. About 1¢ a day.${g.lastScanAt ? ` Last check: ${fmtWhen(g.lastScanAt)}.` : ''}`}
+              value={g.gmailScan} onChange={setScan} />}
+            <TouchableOpacity style={s.row} onPress={disconnectGoogle} accessibilityRole="button">
+              <Text style={[s.label, { color: colors.error }]}>Disconnect Google</Text>
+            </TouchableOpacity>
+          </>}
+        </View>
+      </>}
+
       <Text style={s.section}>What Jarvis can do for you ({LEVEL[st.level] || st.level})</Text>
       <View style={s.card}>
         {st.tools.filter((t) => TOOL_NAMES[t.tool]).map((t) => (
@@ -204,6 +264,7 @@ const styles = (c) => StyleSheet.create({
   heroTitle: { fontSize: 22, fontWeight: '700', color: c.text },
   primaryBtn: { marginTop: 12, backgroundColor: c.primary, paddingVertical: 10, paddingHorizontal: 24, borderRadius: 22 },
   primaryText: { color: '#fff', fontWeight: '600', fontSize: 15 },
+  smallBtn: { backgroundColor: c.primary, paddingVertical: 7, paddingHorizontal: 14, borderRadius: 18 },
   section: { fontSize: 13, fontWeight: '600', color: c.textSecondary, marginTop: 20, marginBottom: 6, textTransform: 'uppercase' },
   sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-end' },
   card: { backgroundColor: c.surface || c.card, borderRadius: 12, paddingHorizontal: 14 },
