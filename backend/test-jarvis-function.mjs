@@ -52,7 +52,8 @@ globalThis.Deno = { env: { get: (k) => ({ SUPABASE_URL: 'x', SUPABASE_SERVICE_RO
 globalThis.EdgeRuntime = { waitUntil: (p) => pending.push(p) };
 let src = fs.readFileSync(path.join(here, '../supabase/functions/jarvis/index.ts'), 'utf8')
   .replace(/^import Anthropic from .*$/m, 'const Anthropic = globalThis.__fakes.Anthropic;')
-  .replace(/^import \{ createClient \} from .*$/m, 'const createClient = globalThis.__fakes.createClient;');
+  .replace(/^import \{ createClient \} from .*$/m, 'const createClient = globalThis.__fakes.createClient;')
+  .replace(/from "\.\.\/_shared\/google\.ts"/, 'from ' + JSON.stringify(pathToFileURL(path.join(here, '../supabase/functions/_shared/google.ts')).href));
 const tmp = path.join(os.tmpdir(), `jarvis-fn-${process.pid}.ts`);
 fs.writeFileSync(tmp, src);
 await import(pathToFileURL(tmp).href);
@@ -167,6 +168,33 @@ try {
   console.log('Kaylee: "turn off the porch light"');
   r = await run(KAYLEE, dmK, 'turn off the porch light', [{ tool: 'home_control', input: { device: 'porch light', action: 'turn_off' } }, { text: 'Ask a parent.' }]);
   ok(!toolNames(calls[0]).some((t) => t.startsWith('home_')) && calls[1].messages.at(-1).content[0].is_error && (await queuedCmds()).length === 2, 'child: no home tools offered, forced call refused');
+
+  console.log('Google (phase 2): only your own account, never in a group');
+  const G = ['gmail_search', 'gmail_read', 'google_calendar_events', 'find_free_time', 'google_create_event'];
+  await c.query(`delete from familychat."GoogleAccount"`);
+  r = await run(CHANEL, dmC, 'anything in my inbox?', [{ text: 'You have not connected Google yet.' }]);
+  ok(!toolNames(calls[0]).some((t) => G.includes(t)) && !/Google: /.test(calls[0].system), 'not connected: no Google tools, no Google prompt');
+  await c.query(`insert into familychat."GoogleAccount"("userId",email,"tokenEnc",scopes) values($1,'chanel@example.com','v0.bad.token',$2)`,
+    [CHANEL, ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar.events']]);
+  r = await run(CHANEL, dmC, 'anything in my inbox that needs doing?', [{ tool: 'gmail_search', input: { query: 'in:inbox is:unread newer_than:3d' } }, { text: 'Google is being shy.' }]);
+  ok(G.every((t) => toolNames(calls[0]).includes(t)) && /Google: Chanel[^.]* connected their own Google account \(chanel@example\.com\)/.test(calls[0].system), 'connected: 5 Google tools + told whose account it is', toolNames(calls[0]).filter((t) => G.includes(t)).join(',') + ' | ' + (calls[0].system.match(/Google: .{0,90}/) || [''])[0]);
+  const gres = calls[1].messages.at(-1).content[0];
+  ok(gres.is_error && /token format/.test(gres.content) && r.job.status === "done", 'a Google failure goes back to Claude, the job still finishes', gres.content);
+  ok((await one(`select count(*)::int n from familychat."JarvisAction" where "userId"=$1 and tool='gmail_search' and status='failed' and input->>'query' like 'in:inbox%'`, [CHANEL])).n === 1, 'Google tool calls are logged (the query, not the mail)');
+  r = await run(CHANEL, dmC, 'put the garage on my google calendar saturday 10am', [{ tool: 'google_create_event', input: { title: 'Garage', starts_at: '2026-12-19T10:00:00-05:00' } }, { text: 'Tap Approve.' }]);
+  const gp = JSON.parse(calls[1].messages.at(-1).content[0].content);
+  ok(gp.pending && /\[\[jarvis-action:/.test(r.reply.content), 'Google Calendar event waits for Approve');
+  r = await run(CHANEL, grp, '@jarvis read my email out', [{ tool: 'gmail_search', input: { query: 'in:inbox' } }, { text: 'Not here!' }]);
+  ok(!toolNames(calls[0]).some((t) => G.includes(t)), 'group chat: no Google tools offered');
+  ok(/isn't connected for this person here/.test(calls[1].messages.at(-1).content[0].content), 'group chat: a forced Gmail call is refused');
+  await c.query(`update familychat."GoogleAccount" set status='expired' where "userId"=$1`, [CHANEL]);
+  r = await run(CHANEL, dmC, 'check my email', [{ text: 'Please reconnect.' }]);
+  ok(!toolNames(calls[0]).some((t) => G.includes(t)), 'needs reconnecting: Google tools hidden');
+  await c.query(`update familychat."GoogleAccount" set status='ok', scopes=$2 where "userId"=$1`, [CHANEL, ['https://www.googleapis.com/auth/calendar.events']]);
+  r = await run(CHANEL, dmC, 'when am I free?', [{ text: 'Let me look.' }]);
+  ok(toolNames(calls[0]).includes('find_free_time') && !toolNames(calls[0]).includes('gmail_search'), 'calendar-only consent: calendar tools but no Gmail');
+  r = await run(KAYLEE, dmK, 'read my email', [{ text: 'Ask a parent.' }]);
+  ok(!toolNames(calls[0]).some((t) => G.includes(t)), 'child: no Google tools');
 
   console.log('Failures');
   const quietErr = console.error; console.error = () => {};
