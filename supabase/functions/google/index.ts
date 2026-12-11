@@ -17,6 +17,49 @@ const claude = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY")! });
 // supabase.co serves function pages as plain text, so the browser pages are short plain-text notes
 const text = (t: string, status = 200) => new Response(t, { status, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
 
+// public pages Google asks for (homepage + privacy policy of the consent screen)
+const HOME = `FamilyChat
+
+A private chat and planning app for one family: messages, shared calendar, tasks, meal plan and cookbook,
+with an assistant called Jarvis. It is not offered to the public; only invited family members can sign in.
+
+Connecting a Google account is optional. It lets Jarvis read your Gmail (read-only) to suggest tasks,
+and read and add events in your Google Calendar when you approve them.
+
+Privacy policy: ${Deno.env.get("SUPABASE_URL")}/functions/v1/google/privacy`;
+const PRIVACY = `FamilyChat — Privacy policy (Google data)
+Last updated: 11 December 2026
+
+FamilyChat is a private family app. This policy covers the Google data it uses when a family member
+chooses to connect their own Google account.
+
+What we access
+- Gmail (read-only, scope gmail.readonly): sender, subject, date and a short preview of new inbox mail,
+  and the full text of a message only when you ask Jarvis about it.
+- Google Calendar events (scope calendar.events): to read your events, find free time, and add events.
+- Your email address, to show which account is connected.
+
+How we use it
+- Only to help you: suggest tasks from your mail (you approve each one), answer your questions about your
+  mail and calendar, and add calendar events you approve. Nothing is sent, deleted or changed in Gmail.
+- Mail previews are sent to Anthropic's Claude AI to decide which emails need action. Anthropic does not
+  use this data to train its models. No other third party receives your Google data.
+- Your Google data is never sold, never used for advertising, and never shown to other family members.
+
+What we keep
+- An encrypted Google access token, the ids of emails already checked (deleted after 30 days), and the
+  tasks or events you chose to create. Email content is not stored.
+
+Your choices
+- Disconnect at any time in FamilyChat: Settings → Jarvis → Google → Disconnect. This deletes the token and
+  the email ids, and asks Google to cancel the access. You can also remove access at
+  https://myaccount.google.com/permissions
+
+FamilyChat's use of information received from Google APIs adheres to the Google API Services User Data Policy,
+including the Limited Use requirements.
+
+Contact: the family administrator, through the FamilyChat app.`;
+
 async function start(url: URL) {
   if (!configured()) return text("Google isn't set up yet (the family admin still needs to add the Google keys).", 503);
   const state = url.searchParams.get("state") ?? "";
@@ -115,6 +158,8 @@ Deno.serve(async (req) => {
   const url = new URL(req.url);
   const route = url.pathname.replace(/\/+$/, "").split("/").pop();
   try {
+    if (req.method === "GET" && (route === "google" || route === "home")) return text(HOME);
+    if (req.method === "GET" && route === "privacy") return text(PRIVACY);
     if (req.method === "GET" && route === "start") return await start(url);
     if (req.method === "GET" && route === "callback") return await callback(url);
     if (req.method !== "POST" || req.headers.get("x-jarvis-secret") !== Deno.env.get("JARVIS_WEBHOOK_SECRET")) return text("no", 401);
