@@ -8,7 +8,7 @@ import { Audio } from 'expo-av';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSignedUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
-import { recipeImportUrl, recipeImportText, recipeImportPhoto, recipeSave, recipeUpload, recipeGet } from '../../api/cookbook.api';
+import { recipeImportUrl, recipeImportText, recipeImportPhoto, recipeSave, recipeUpload, recipeGet, recipeSetPhoto } from '../../api/cookbook.api';
 import { parseIngredient, ingredientLine, timerFrom } from '../../utils/recipe';
 
 // Add or edit a recipe. Imports (link / photo / text) arrive as a DRAFT: nothing is saved until you check it and tap Save.
@@ -96,6 +96,7 @@ export default function RecipeImportScreen({ navigation, route }) {
       const small = await ImageManipulator.manipulateAsync(res.assets[0].uri, [{ resize: { width: 1400 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG });
       const { url } = await recipeUpload(small.uri, 'image/jpeg');
       setD((x) => ({ ...x, photoUrl: url }));
+      if (editId) { await recipeSetPhoto(editId, url); Alert.alert('Picture saved ✓'); }   // no need to tap Save for the picture
     } catch (e) { Alert.alert('Could not add the picture', e.message); }
   };
 

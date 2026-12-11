@@ -13,7 +13,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSignedUrl, resolveMediaUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
-import { recipeGet, recipeFavorite, recipeCooked, recipeCookedDelete, recipeToGroceries, recipeDelete, recipeUpload, recipeForget, mealSet } from '../../api/cookbook.api';
+import { recipeGet, recipeFavorite, recipeCooked, recipeCookedDelete, recipeToGroceries, recipeDelete, recipeUpload, recipeForget, mealSet, recipeSetPhoto } from '../../api/cookbook.api';
 import { showIngredient, ingredientText, minutesLabel, clock, timerLabel, sections, niceQty } from '../../utils/recipe';
 
 // One recipe, made for the kitchen: the screen stays on, text grows (A+ or pinch) up to 2.5×, amounts follow the servings,
@@ -113,6 +113,35 @@ export default function RecipeScreen({ navigation, route }) {
     setTimers((t) => t.filter((y) => y.key !== x.key));
   };
 
+  // pick a picture (gallery, so screenshots work too) and save it on the recipe straight away
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const pickPhoto = async (fromCamera = false) => {
+    const perm = fromCamera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!perm.granted) { Alert.alert('Photos', fromCamera ? 'Allow camera access in your phone settings.' : 'Allow photo access in your phone settings.'); return null; }
+    const res = fromCamera ? await ImagePicker.launchCameraAsync({ quality: 0.8 })
+      : await ImagePicker.launchImageLibraryAsync({ quality: 0.9, mediaTypes: ImagePicker.MediaTypeOptions.Images });
+    if (res.canceled || !res.assets?.[0]) return null;
+    return (await ImageManipulator.manipulateAsync(res.assets[0].uri, [{ resize: { width: 1400 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG })).uri;
+  };
+  const changePhoto = () => {
+    const go = async (cam) => {
+      try {
+        const uri = await pickPhoto(cam); if (!uri) return;
+        setPhotoBusy(true);
+        const { url } = await recipeUpload(uri, 'image/jpeg');
+        await recipeSetPhoto(id, url);
+        setR((x) => ({ ...x, photoUrl: url }));
+        Alert.alert('Picture saved ✓');
+      } catch (e) { Alert.alert('Could not add the picture', e.message || 'Try again.'); }
+      finally { setPhotoBusy(false); }
+    };
+    Alert.alert(r.photoUrl ? 'Change picture' : 'Add a picture', null, [
+      { text: 'Choose from gallery', onPress: () => go(false) },
+      { text: 'Take a photo', onPress: () => go(true) },
+      ...(r.photoUrl ? [{ text: 'Remove picture', style: 'destructive', onPress: async () => { try { await recipeSetPhoto(id, null); setR((x) => ({ ...x, photoUrl: null })); } catch (e) { Alert.alert('Could not remove it', e.message); } } }] : []),
+      { text: 'Cancel', style: 'cancel' },
+    ]);
+  };
   const toggleFav = async () => { setR({ ...r, favorite: !r.favorite }); try { await recipeFavorite(id, !r.favorite); } catch { setR(r); } };
   const groceries = () => Alert.alert('Add to Groceries?', `The ingredients for ${servings || r.servings || ''} ${servings || r.servings ? 'servings ' : ''}go on the family Groceries list in the Planner.`, [
     { text: 'Cancel', style: 'cancel' },
@@ -183,6 +212,12 @@ export default function RecipeScreen({ navigation, route }) {
 
       <ScrollView contentContainerStyle={{ paddingBottom: 100 }} {...touch}>
         {r.photoUrl && <Pic url={r.photoUrl} style={s.hero} resizeMode="cover" />}
+        {r.canEdit && (
+          <TouchableOpacity onPress={changePhoto} disabled={photoBusy} style={[s.pill, { alignSelf: 'flex-start', marginHorizontal: 16, marginTop: 10 }]}>
+            {photoBusy ? <ActivityIndicator size="small" color={colors.primary} /> : <Ionicons name="image-outline" size={16} color={colors.primary} />}
+            <Text style={s.pillText}>{photoBusy ? 'Saving picture…' : r.photoUrl ? 'Change picture' : 'Add a picture'}</Text>
+          </TouchableOpacity>
+        )}
         <View style={s.body}>
           <Text style={s.title}>{r.title}</Text>
           <Text style={s.meta}>
@@ -342,12 +377,11 @@ export default function RecipeScreen({ navigation, route }) {
                 ))}
               </View>
               <TextInput style={s.input} value={made.note} onChangeText={(t) => setMade({ ...made, note: t })} multiline placeholder="Notes for next time (less salt, doubled the garlic…)" placeholderTextColor={colors.textTertiary} />
-              <TouchableOpacity style={s.pill} onPress={async () => {
-                const p = await ImagePicker.requestCameraPermissionsAsync(); if (!p.granted) return;
-                const res = await ImagePicker.launchCameraAsync({ quality: 0.8 }); if (res.canceled || !res.assets?.[0]) return;
-                const small = await ImageManipulator.manipulateAsync(res.assets[0].uri, [{ resize: { width: 1200 } }], { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG });
-                setMade((m) => ({ ...m, photo: small.uri }));
-              }}><Ionicons name="camera-outline" size={18} color={colors.primary} /><Text style={s.pillText}>{made.photo ? 'Photo added ✓' : 'Add a photo'}</Text></TouchableOpacity>
+              <TouchableOpacity style={s.pill} onPress={() => Alert.alert('Add a photo', null, [
+                { text: 'Choose from gallery', onPress: async () => { const u = await pickPhoto(false); if (u) setMade((m) => ({ ...m, photo: u })); } },
+                { text: 'Take a photo', onPress: async () => { const u = await pickPhoto(true); if (u) setMade((m) => ({ ...m, photo: u })); } },
+                { text: 'Cancel', style: 'cancel' },
+              ])}><Ionicons name="camera-outline" size={18} color={colors.primary} /><Text style={s.pillText}>{made.photo ? 'Photo added ✓' : 'Add a photo'}</Text></TouchableOpacity>
               <View style={{ flexDirection: 'row', gap: 12, marginTop: 14 }}>
                 <TouchableOpacity style={[s.navBtn, s.navAlt]} onPress={() => setMade(null)}><Text style={[s.navText, { color: colors.primary }]}>Cancel</Text></TouchableOpacity>
                 <TouchableOpacity style={s.navBtn} disabled={made.saving} onPress={async () => {

@@ -14,6 +14,7 @@ export const recipeList = (f = {}) => rpc('fc_recipe_list', {
 export const recipeSave = (id, recipe) => rpc('fc_recipe_save', { p_id: id || null, p_recipe: recipe });
 export const recipeDelete = (id) => rpc('fc_recipe_delete', { p_id: id });
 export const recipeFavorite = (id, on) => rpc('fc_recipe_favorite', { p_id: id, p_on: on });
+export const recipeSetPhoto = (id, url) => rpc('fc_recipe_set_photo', { p_id: id, p_url: url });
 export const recipeCooked = (id, rating, note, photo) => rpc('fc_recipe_cooked', { p_id: id, p_rating: rating || null, p_note: note || null, p_photo: photo || null });
 export const recipeCookedDelete = (entry) => rpc('fc_recipe_cooked_delete', { p_entry: entry });
 export const recipeToGroceries = (recipes) => rpc('fc_recipe_to_groceries', { p_recipes: recipes });
