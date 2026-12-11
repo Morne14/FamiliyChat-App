@@ -52,7 +52,7 @@ BEGIN
   IF p_tool IS NOT NULL THEN
     INSERT INTO "JarvisAction" ("userId", "conversationId", tool, input, status, "expiresAt")
     VALUES (p_user, v_conv, p_tool, coalesce(p_input, '{}'), 'pending', now() + interval '12 hours') RETURNING id INTO v_action;
-    v_text := v_text || ' [[jarvis-action:' || v_action || ']]';
+    v_text := v_text || ' [[jarvis-action:' || v_action || ']]';     -- the app turns this into the Approve button
   END IF;
   PERFORM familychat.jarvis_post(v_conv, v_text);
   RETURN true;
@@ -103,10 +103,11 @@ BEGIN
                AND (k."assigneeId" = p_user OR (k."assigneeId" IS NULL AND k."createdBy" = p_user))
                AND k."dueAt" BETWEEN now() + interval '20 minutes' AND now() + interval '40 minutes'
                AND (k.priority = 3 OR EXISTS (SELECT 1 FROM jsonb_array_elements(k.checklist) x WHERE NOT coalesce((x->>'done')::boolean, false))) LOOP
-      n := n + familychat.jarvis_alert(p_user, 'task_soon', 'soon:' || t.id || ':' || t."dueAt", '⏰ In ' ||
-        round(extract(epoch FROM t."dueAt" - now()) / 60) || ' min: ' || t.title ||
-        coalesce(' — ' || nullif((SELECT count(*) FROM jsonb_array_elements(t.checklist) x WHERE NOT coalesce((x->>'done')::boolean, false)), 0) || ' of ' ||
-                 jsonb_array_length(t.checklist) || ' steps still open', ' (high priority)') || '.')::int;
+      n := n + familychat.jarvis_alert(p_user, 'task_soon', 'soon:' || t.id || ':' || t."dueAt",
+        '⏰ Starting in ' || round(extract(epoch FROM t."dueAt" - now()) / 60) || E' min\n• ' || to_char(t."dueAt" AT TIME ZONE v_tz, 'HH24:MI') || ' · ' || t.title ||
+        CASE t.priority WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' ELSE '' END ||
+        coalesce(E'\n\n' || nullif((SELECT count(*) FROM jsonb_array_elements(t.checklist) x WHERE NOT coalesce((x->>'done')::boolean, false)), 0) || ' of ' ||
+                 jsonb_array_length(t.checklist) || ' steps still open.', ''))::int;
     END LOOP;
   END IF;
 
@@ -114,10 +115,13 @@ BEGIN
   IF 'overdue' = ANY (v_kinds) AND v_local::time >= '12:00' THEN
     BEGIN v := public.fc_tasks_view('mine', NULL, NULL); EXCEPTION WHEN OTHERS THEN v := '{}'; END;
     IF jsonb_array_length(coalesce(v->'sections'->'overdue', '[]')) > 0 THEN
-      SELECT string_agg('• ' || (x->>'title'), E'\n') INTO v_titles FROM (SELECT x FROM jsonb_array_elements(v->'sections'->'overdue') x LIMIT 5) y;
+      SELECT string_agg('• ' || to_char(CASE WHEN (x->>'allDay')::boolean THEN (x->>'dueAt')::timestamptz AT TIME ZONE 'UTC' ELSE (x->>'dueAt')::timestamptz AT TIME ZONE v_tz END, 'Dy DD Mon')
+                        || ' · ' || (x->>'title') || CASE (x->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END, E'\n')
+        INTO v_titles FROM (SELECT x FROM jsonb_array_elements(v->'sections'->'overdue') x LIMIT 6) y;
       n := n + familychat.jarvis_alert(p_user, 'overdue', 'overdue:' || v_today,
-        '⚠️ ' || jsonb_array_length(v->'sections'->'overdue') || ' overdue task' || CASE WHEN jsonb_array_length(v->'sections'->'overdue') > 1 THEN 's' ELSE '' END || E':\n' || v_titles ||
-        E'\nTap Approve to move them all to tomorrow, or tell me what to do with each.', 'clear_overdue', '{"to":"tomorrow"}')::int;
+        '⚠️ Overdue (' || jsonb_array_length(v->'sections'->'overdue') || E')\n' || v_titles ||
+        CASE WHEN jsonb_array_length(v->'sections'->'overdue') > 6 THEN E'\n• … and ' || (jsonb_array_length(v->'sections'->'overdue') - 6) || ' more' ELSE '' END ||
+        E'\n\nApprove moves them all to tomorrow.', 'clear_overdue', '{"to":"tomorrow"}')::int;
     END IF;
   END IF;
 
@@ -126,7 +130,7 @@ BEGIN
     FOR t IN SELECT k.title, k.id, k."doneAt", split_part(u.name, ' ', 1) who FROM "Task" k JOIN "User" u ON u.id = coalesce(k."doneBy", k."assigneeId")
              WHERE k."createdBy" = p_user AND k."assigneeId" IS NOT NULL AND k."assigneeId" <> p_user
                AND k."doneAt" > now() - interval '30 minutes' LOOP
-      n := n + familychat.jarvis_alert(p_user, 'assigned_done', 'done:' || t.id || ':' || t."doneAt", '✅ ' || t.who || ' finished: ' || t.title)::int;
+      n := n + familychat.jarvis_alert(p_user, 'assigned_done', 'done:' || t.id || ':' || t."doneAt", '✅ Done by ' || t.who || E'\n• ' || t.title)::int;
     END LOOP;
   END IF;
 
@@ -138,8 +142,8 @@ BEGIN
       v_d := CASE WHEN (e->>'allDay')::boolean THEN ((e->>'startsAt')::timestamptz AT TIME ZONE 'UTC')::date ELSE ((e->>'startsAt')::timestamptz AT TIME ZONE v_tz)::date END;
       IF v_d >= v_today THEN
         n := n + familychat.jarvis_alert(p_user, 'birthday', 'bday:' || (e->>'title') || ':' || v_d,
-          '🎂 ' || (e->>'title') || ' is ' || CASE v_d - v_today WHEN 0 THEN 'today' WHEN 1 THEN 'tomorrow' ELSE to_char(v_d, 'FMDay') END ||
-          CASE WHEN v_d > v_today THEN E'.\nTap Approve for a task to sort out a gift or card the day before.' ELSE '.' END,
+          '🎂 Birthday ' || CASE v_d - v_today WHEN 0 THEN 'today' WHEN 1 THEN 'tomorrow' ELSE to_char(v_d, 'FMDay') END || E'\n• ' || to_char(v_d, 'Dy DD Mon') || ' · ' || (e->>'title') ||
+          CASE WHEN v_d > v_today THEN E'\n\nApprove adds a gift / card task for ' || CASE v_d - v_today WHEN 1 THEN 'today' ELSE to_char(v_d - 1, 'FMDay') END || '.' ELSE '' END,
           CASE WHEN v_d > v_today THEN 'create_task' END,
           CASE WHEN v_d > v_today THEN jsonb_build_object('title', 'Gift / card: ' || (e->>'title'), 'due_at', to_char(v_d - 1, 'YYYY-MM-DD'), 'priority', 'medium') END)::int;
       END IF;
@@ -147,8 +151,8 @@ BEGIN
     FOR t IN SELECT id, fact, familychat.jarvis_memory_birthday(fact, v_today) d FROM "JarvisMemory" WHERE "userId" = p_user LOOP
       IF t.d IS NOT NULL AND t.d - v_today BETWEEN 0 AND 3 THEN
         n := n + familychat.jarvis_alert(p_user, 'birthday', 'bdaym:' || t.id || ':' || t.d,
-          '🎂 Coming up ' || CASE t.d - v_today WHEN 0 THEN 'today' WHEN 1 THEN 'tomorrow' ELSE to_char(t.d, 'FMDay') END || ': ' || t.fact ||
-          CASE WHEN t.d > v_today THEN E'\nTap Approve for a gift / card task the day before.' ELSE '' END,
+          '🎂 Birthday ' || CASE t.d - v_today WHEN 0 THEN 'today' WHEN 1 THEN 'tomorrow' ELSE to_char(t.d, 'FMDay') END || E'\n• ' || to_char(t.d, 'Dy DD Mon') || ' · ' || t.fact ||
+          CASE WHEN t.d > v_today THEN E'\n\nApprove adds a gift / card task for ' || CASE t.d - v_today WHEN 1 THEN 'today' ELSE to_char(t.d - 1, 'FMDay') END || '.' ELSE '' END,
           CASE WHEN t.d > v_today THEN 'create_task' END,
           CASE WHEN t.d > v_today THEN jsonb_build_object('title', 'Gift / card: ' || left(t.fact, 80), 'due_at', to_char(t.d - 1, 'YYYY-MM-DD'), 'priority', 'medium') END)::int;
       END IF;
@@ -160,7 +164,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM "MealPlan" WHERE day BETWEEN v_today - 14 AND v_today + 14)
        AND NOT EXISTS (SELECT 1 FROM "MealPlan" WHERE day = v_tom AND slot = 'dinner') THEN
       n := n + familychat.jarvis_alert(p_user, 'no_dinner', 'dinner:' || v_tom,
-        '🍽 No dinner planned for tomorrow yet. Say “pick a dinner for tomorrow” and I''ll choose one from the cookbook, or plan it in Cookbook → This week.')::int;
+        E'🍽 Dinner tomorrow\n• Nothing planned yet\n\nSay “pick a dinner for tomorrow” and I''ll choose one, or plan it in Cookbook → This week.')::int;
     END IF;
   END IF;
 
@@ -174,9 +178,10 @@ BEGIN
           pct := 100.0 * coalesce((c->>'spentCents')::numeric, 0) / (c->>'limitCents')::numeric;
           CONTINUE WHEN pct < 90;
           n := n + familychat.jarvis_alert(p_user, 'budget', 'budget:' || (b->>'id') || ':' || (c->>'name') || ':' || to_char(v_today, 'YYYY-MM') || ':' || CASE WHEN pct >= 100 THEN '100' ELSE '90' END,
-            '💰 ' || (c->>'name') || CASE WHEN pct >= 100 THEN ' is over budget: ' ELSE ' is at ' || floor(pct) || '% of budget: ' END ||
+            CASE WHEN pct >= 100 THEN '💰 Over budget' ELSE '💰 Budget ' || floor(pct) || '% used' END || E'\n• ' || (c->>'name') || ' · ' ||
             to_char((c->>'spentCents')::numeric / 100, 'FM999G990D00') || ' of ' || to_char((c->>'limitCents')::numeric / 100, 'FM999G990D00') ||
-            ' ' || coalesce(b->>'currency', '') || ' this month' || CASE WHEN jsonb_array_length(public.fc_fin_list_budgets()) > 1 THEN ' (' || (b->>'name') || ')' ELSE '' END || '.')::int;
+            ' ' || coalesce(b->>'currency', '') || CASE WHEN jsonb_array_length(public.fc_fin_list_budgets()) > 1 THEN ' (' || (b->>'name') || ')' ELSE '' END ||
+            E'\n\n' || to_char(v_today, 'FMMonth') || ' has ' || ((date_trunc('month', v_today) + interval '1 month')::date - v_today) || ' days to go.')::int;
         END LOOP;
       END LOOP;
     EXCEPTION WHEN OTHERS THEN NULL;     -- no money set up: skip

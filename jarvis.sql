@@ -497,8 +497,11 @@ BEGIN
                           WHEN 'home_arm' THEN 'Sent: arming the alarm (' || CASE a.input->>'action' WHEN 'arm_away' THEN 'away' ELSE 'stay' END || ')' || CASE WHEN jsonb_array_length(coalesce(a.input->'bypass', '[]')) > 0 THEN ', bypassing ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(a.input->'bypass') x) ELSE '' END || '. If a door is open it won''t arm; the Home tab will say.'
                           WHEN 'home_run_scene' THEN 'Sent: scene "' || coalesce(v_out->>'scene', a.input->>'scene') || '"' ||
                             CASE WHEN jsonb_array_length(coalesce(v_out->'skipped', '[]')) > 0 THEN ' (skipped: ' || (SELECT string_agg(x, ', ') FROM jsonb_array_elements_text(v_out->'skipped') x) || ')' ELSE '' END || '.'
-                          WHEN 'clear_overdue' THEN 'Done: moved ' || coalesce(v_out->>'moved', '0') || ' task' || CASE WHEN v_out->>'moved' = '1' THEN '' ELSE 's' END || ' to ' || coalesce(a.input->>'to', 'today') || '.'
-                          WHEN 'create_task' THEN 'Done: added "' || coalesce(a.input->>'title', 'the task') || '" to your tasks.'
+                          WHEN 'clear_overdue' THEN CASE WHEN coalesce((v_out->>'moved')::int, 0) = 0 THEN '✅ Nothing to move — no overdue tasks left.'
+                            ELSE '✅ Moved to ' || coalesce(a.input->>'to', 'today') || E'\n• ' || (v_out->>'moved') || ' task' || CASE WHEN v_out->>'moved' = '1' THEN '' ELSE 's' END END
+                          WHEN 'create_task' THEN E'✅ Added to your tasks\n• ' || coalesce(a.input->>'title', 'the task')
+                          WHEN 'update_task' THEN E'✅ Updated\n• ' || coalesce(v_out->'task'->>'title', 'the task') ||
+                            CASE WHEN v_out->'task'->>'due' IS NOT NULL THEN ' · ' || to_char((v_out->'task'->>'due')::timestamptz AT TIME ZONE CASE WHEN (v_out->'task'->>'allDay')::boolean THEN 'UTC' ELSE familychat.task_tz(v_me) END, 'Dy DD Mon') ELSE '' END
                           ELSE 'Done.' END;
   EXCEPTION WHEN OTHERS THEN
     UPDATE "JarvisAction" SET status = 'failed', output = jsonb_build_object('error', SQLERRM), "decidedAt" = now() WHERE id = a.id;

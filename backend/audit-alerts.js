@@ -68,12 +68,12 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const n1 = await run();
     const msgs = await since(t0);
     const has = (re) => msgs.some((m) => re.test(m));
-    console.log('    ' + msgs.filter((m) => /^🌙/.test(m)).map(JSON.stringify).join('\n    '));
-    ok(has(/^⏰ In 3\d min: Prep slides — 2 of 3 steps still open\.$/), 'task soon: steps still open');
+    if (process.env.SHOW) console.log('\n' + msgs.map((m) => m.replace(/ ?\[\[jarvis-action:[^\]]+\]\]/, '  [Approve]')).join('\n---\n') + '\n');
+    ok(has(/^⏰ Starting in 3\d min\n• \d\d:\d\d · Prep slides\n\n2 of 3 steps still open\.$/), 'task soon: steps still open');
     ok(!has(/Relaxed thing/), 'task soon: nothing for a normal task with no steps');
-    ok(has(/^⚠️ 1 overdue task:\n• Old bill\n.*\[\[jarvis-action:[0-9a-f-]{36}\]\]$/s), 'overdue: list + Approve button');
-    ok(has(/^✅ Chanel finished: Pay hydro$/), 'Chanel finished a task Morne gave her');
-    ok(has(/^🎂 Mom’s birthday is \w+day\.\n.*\[\[jarvis-action:/s), 'calendar birthday in 2 days + gift-task button');
+    ok(has(/^⚠️ Overdue \(1\)\n• \w{3} \d\d \w{3} · Old bill\n\nApprove moves them all to tomorrow\. \[\[jarvis-action:[0-9a-f-]{36}\]\]$/), 'overdue: list + Approve button');
+    ok(has(/^✅ Done by Chanel\n• Pay hydro$/), 'Chanel finished a task Morne gave her');
+    ok(has(/^🎂 Birthday \w+day\n• \w{3} \d\d \w{3} · Mom’s birthday\n\nApprove adds a gift \/ card task for \w+\. \[\[jarvis-action:/), 'calendar birthday in 2 days + gift-task button');
     const capped = (await one(`select count(*)::int n from familychat."JarvisAlertLog" where "userId"=$1 and not sent`, [MORNE])).n;
     ok(n1 === 5 + (has(/^🌙/) ? 1 : 0) && capped >= 1, 'daily limit: 5 alerts (+ evening), the rest held back', `sent ${n1}, held ${capped}`);
     ok(has(/^🌙 Tomorrow, [^\n]+\n[\s\S]*✅ Tasks \(\d+\)\n[\s\S]*• All day · Tomorrow thing/), 'evening preview of tomorrow');
@@ -85,9 +85,9 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const t1 = (await one('select clock_timestamp() t')).t;
     await run();
     const more = await since(t1);
-    ok(more.some((m) => /^💰 Eating out is at 95% of budget: 95\.00 of 100\.00 CAD this month/.test(m)), 'budget at 95%', more.join(' | '));
-    ok(more.some((m) => /^🎂 Coming up tomorrow: Gran's birthday/.test(m)), 'birthday from Jarvis memory', more.join(' | '));
-    ok(r ? more.some((m) => /^🍽 No dinner planned for tomorrow/.test(m)) : true, 'no dinner tomorrow (held back by the limit, sent once there was room)', r ? more.join(' | ') : '(no recipe: skipped)');
+    ok(more.some((m) => /^💰 Budget 95% used\n• Eating out · 95\.00 of 100\.00 CAD( \([^)]+\))?\n\n\w+ has \d+ days to go\.$/.test(m)), 'budget at 95%', more.join(' | '));
+    ok(more.some((m) => /^🎂 Birthday tomorrow\n• \w{3} \d\d \w{3} · Gran's birthday/.test(m)), 'birthday from Jarvis memory', more.join(' | '));
+    ok(r ? more.some((m) => /^🍽 Dinner tomorrow\n• Nothing planned yet\n\n/.test(m)) : true, 'no dinner tomorrow (held back by the limit, sent once there was room)', r ? more.join(' | ') : '(no recipe: skipped)');
 
     console.log('One-tap answers');
     await sys();
@@ -99,13 +99,15 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await as(MORNE);
     const d = await rpc('fc_jarvis_decide($1,$2)', [act.id, true]);
     const after = await since(t1);
-    ok(d.status === 'done' && after.some((m) => /^Done: moved 1 task to tomorrow\.$/.test(m)), 'Approve moves overdue to tomorrow, says so', JSON.stringify(d));
+    ok(d.status === 'done' && after.some((m) => /^✅ Moved to tomorrow\n• 1 task$/.test(m)), 'Approve moves overdue to tomorrow, says so', JSON.stringify(d));
     await sys();
     const gift = await one(`select id from familychat."JarvisAction" where "userId"=$1 and tool='create_task' and status='pending' limit 1`, [MORNE]);
     await as(MORNE); await rpc('fc_jarvis_decide($1,$2)', [gift.id, true]);
     await sys();
     const giftTask = await one(`select title, priority from familychat."Task" where title like 'Gift / card:%' order by "createdAt" desc limit 1`);
     ok(giftTask && giftTask.priority === 2, 'Approve creates the gift task', JSON.stringify(giftTask));
+    ok((await since(t1)).some((m) => /^✅ Added to your tasks\n• Gift \/ card: /.test(m)), 'gift confirmation names the task');
+    if (process.env.SHOW) console.log('\n' + (await since(t1)).map((m) => m.replace(/ ?\[\[jarvis-action:[^\]]+\]\]/, '  [Approve]')).join('\n---\n') + '\n');
 
     console.log('Who gets them');
     await c.query(`update familychat."JarvisAlertLog" set "createdAt" = now() - interval '2 days'`);
