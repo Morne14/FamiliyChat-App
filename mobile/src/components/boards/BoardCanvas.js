@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
+import Svg, { Path } from 'react-native-svg';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, runOnJS } from 'react-native-reanimated';
 import { MemoItemView, Background } from './BoardItems';
+import { strokeHit, smoothPath } from './WhiteItems';
 
 // The board is an endless table. World coordinates have (0,0) in the middle; a world point p shows at screen = scale * p + (tx, ty).
 // The "world" view is WORLD dp square, centred on the canvas origin, so scaling about its centre is scaling about (0,0).
@@ -49,6 +51,8 @@ const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx,
     const lx = ddx * c + ddy * s, ly = -ddx * s + ddy * c;
     let w, h;
     if (it.type === 'goal') { w = Math.max(150, st.w + lx); h = Math.max(120, st.h + ly); }
+    else if (it.type === 'shape') { w = Math.max(40, st.w + lx); h = Math.max(40, st.h + ly); }
+    else if (it.type === 'arrow') { w = Math.max(40, st.w + lx); h = st.h; }
     else { const k = Math.max(0.15, 1 + (lx * st.w + ly * st.h) / (st.w * st.w + st.h * st.h)); w = st.w * k; h = st.h * k; }
     const dw = w - st.w, dh = h - st.h;
     const cx = st.x + st.w / 2 + (dw / 2) * c - (dh / 2) * s, cy = st.y + st.h / 2 + (dw / 2) * s + (dh / 2) * c;
@@ -86,7 +90,7 @@ const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx,
   const rotateStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -38 / sc.value }, { scale: 1 / sc.value }] }));
 
   return (
-    <Animated.View style={[{ position: 'absolute', left: HALF + item.x, top: HALF + item.y, width: item.w, height: item.h }, posStyle]}>
+    <Animated.View pointerEvents={item.type === 'stroke' && !selected ? 'none' : 'auto'} style={[{ position: 'absolute', left: HALF + item.x, top: HALF + item.y, width: item.w, height: item.h }, posStyle]}>
       <GestureDetector gesture={drag}>
         <View style={{ width: item.w, height: item.h, transform: [{ rotate: `${item.rot || 0}deg` }] }} collapsable={false}>
           <MemoItemView item={item} />
@@ -107,17 +111,19 @@ const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx,
   );
 });
 
-export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc, onSelect, onOpen, onLive, onCommit, onSize, onBackgroundTap }) {
+export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc, onSelect, onOpen, onLive, onCommit, onSize, onBackgroundTap, draw, onStroke, onEraseHit, onEraseEnd }) {
   const org = useSharedValue({ x: 0, y: 0 });
   const box = useRef(null);
   const cb = useRef({}); cb.current = { onSelect, onLive, onCommit };
-  const latest = useRef({}); latest.current = { items, selectedId, onSelect, onOpen };
+  const latest = useRef({}); latest.current = { items, selectedId, onSelect, onOpen, onStroke, onEraseHit, onEraseEnd };
   const f0 = useSharedValue({ x: 0, y: 0 });
 
   const tapJS = useCallback((wx, wy) => {
     const { items: list, selectedId: sel, onSelect: select, onOpen: open } = latest.current;
     for (let i = list.length - 1; i >= 0; i--) {
-      const it = list[i], a = -rad(it.rot), dx = wx - (it.x + it.w / 2), dy = wy - (it.y + it.h / 2);
+      const it = list[i];
+      if (it.type === 'stroke') { if (strokeHit(it, wx, wy, 14 / Math.max(0.1, sc.value))) { if (it.id === sel) open(it); else select(it.id); return; } continue; }
+      const a = -rad(it.rot), dx = wx - (it.x + it.w / 2), dy = wy - (it.y + it.h / 2);
       const lx = dx * Math.cos(a) - dy * Math.sin(a), ly = dx * Math.sin(a) + dy * Math.cos(a);
       if (Math.abs(lx) <= it.w / 2 && Math.abs(ly) <= it.h / 2) { if (it.id === sel) open(it); else select(it.id); return; }
     }
@@ -125,9 +131,52 @@ export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc
     onBackgroundTap?.();
   }, [onBackgroundTap]);
 
+  // ----- drawing (pen / eraser): one finger draws, two fingers still pan and zoom -----
+  const [liveStroke, setLiveStroke] = useState(null);
+  const pts = useRef([]), erased = useRef(new Set());
+  const drawRef = useRef(draw); drawRef.current = draw;
+  const toWorld = (x, y) => [(x - tx.value) / sc.value, (y - ty.value) / sc.value];
+  const eraseAt = (x, y) => {
+    const [wx, wy] = toWorld(x, y), r = 16 / sc.value, hit = [];
+    for (const it of latest.current.items) if (it.type === 'stroke' && !erased.current.has(it.id) && strokeHit(it, wx, wy, r)) { erased.current.add(it.id); hit.push(it.id); }
+    if (hit.length) latest.current.onEraseHit?.(hit);
+  };
+  const dStart = useCallback((x, y) => {
+    const d = drawRef.current; if (!d) return;
+    pts.current = [[x, y]]; erased.current = new Set();
+    if (d.mode === 'erase') eraseAt(x, y); else setLiveStroke([[x, y]]);
+  }, []); // eslint-disable-line
+  const dMove = useCallback((x, y) => {
+    const d = drawRef.current; if (!d) return;
+    if (d.mode === 'erase') return eraseAt(x, y);
+    const l = pts.current[pts.current.length - 1];
+    if (Math.hypot(x - l[0], y - l[1]) < 1.6) return;
+    pts.current.push([x, y]); setLiveStroke(pts.current.slice());
+  }, []); // eslint-disable-line
+  const dEnd = useCallback(() => {
+    const d = drawRef.current; setLiveStroke(null);
+    if (!d) return;
+    if (d.mode === 'erase') { if (erased.current.size) latest.current.onEraseEnd?.(); erased.current = new Set(); return; }
+    let p = pts.current; pts.current = [];
+    if (!p.length) return;
+    const k = sc.value, sw = Math.round(((d.px * (d.hl ? 3 : 1)) / k) * 10) / 10;
+    let w = p.map(([x, y]) => toWorld(x, y)), max = 1200;
+    if (w.length > max) { const step = w.length / max; w = Array.from({ length: max }, (_, i) => w[Math.min(w.length - 1, Math.round(i * step))]); w[w.length - 1] = toWorld(p[p.length - 1][0], p[p.length - 1][1]); }
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const [x, y] of w) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const pad = sw / 2 + 2, bx = x0 - pad, by = y0 - pad, bw = Math.max(4, x1 - x0 + pad * 2), bh = Math.max(4, y1 - y0 + pad * 2);
+    const str = w.map(([x, y]) => `${Math.round((x - bx) * 10) / 10},${Math.round((y - by) * 10) / 10}`).join(' ');
+    latest.current.onStroke?.({ x: bx, y: by, w: bw, h: bh, data: { pts: str, vw: Math.round(bw * 10) / 10, vh: Math.round(bh * 10) / 10, color: d.color, sw, ...(d.hl ? { alpha: 0.38 } : {}) } });
+  }, []); // eslint-disable-line
+  const dCancel = useCallback(() => { pts.current = []; setLiveStroke(null); }, []);
+
   const gesture = useMemo(() => {
     const tap = Gesture.Tap().maxDistance(12).onEnd((e, ok) => { if (ok) runOnJS(tapJS)((e.x - tx.value) / sc.value, (e.y - ty.value) / sc.value); });
-    const pan = Gesture.Pan().maxPointers(1).minDistance(4).onChange((e) => { tx.value += e.changeX; ty.value += e.changeY; });
+    const pan = draw
+      ? Gesture.Pan().maxPointers(1).minDistance(0)
+          .onStart((e) => { runOnJS(dStart)(e.x, e.y); }).onUpdate((e) => { runOnJS(dMove)(e.x, e.y); })
+          .onEnd(() => { runOnJS(dEnd)(); }).onFinalize((_, ok) => { if (!ok) runOnJS(dCancel)(); })
+      : Gesture.Pan().maxPointers(1).minDistance(4).onChange((e) => { tx.value += e.changeX; ty.value += e.changeY; });
     const pinch = Gesture.Pinch()
       .onStart((e) => { f0.value = { x: e.focalX, y: e.focalY }; })
       .onChange((e) => {
@@ -136,8 +185,8 @@ export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc
         sc.value = s1; tx.value = e.focalX - px * s1; ty.value = e.focalY - py * s1;
         f0.value = { x: e.focalX, y: e.focalY };
       });
-    return Gesture.Simultaneous(pan, pinch, tap);
-  }, [tapJS]); // eslint-disable-line
+    return draw ? Gesture.Simultaneous(pan, pinch) : Gesture.Simultaneous(pan, pinch, tap);
+  }, [tapJS, !!draw]); // eslint-disable-line
 
   const worldStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: sc.value }] }));
 
@@ -151,6 +200,11 @@ export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc
             <ItemNode key={it.id} item={it} selected={it.id === selectedId} canEdit={canEdit} sc={sc} tx={tx} ty={ty} org={org} cb={cb} />
           ))}
         </Animated.View>
+        {liveStroke && draw?.mode === 'pen' && (
+          <Svg pointerEvents="none" style={StyleSheet.absoluteFill}>
+            <Path d={smoothPath(liveStroke)} stroke={draw.color} strokeWidth={draw.px * (draw.hl ? 3 : 1)} strokeLinecap="round" strokeLinejoin="round" fill="none" opacity={draw.hl ? 0.38 : 1} />
+          </Svg>
+        )}
       </View>
     </GestureDetector>
   );

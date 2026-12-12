@@ -3,6 +3,7 @@ import { View, Text, Image, Animated, Easing, StyleSheet } from 'react-native';
 import Svg, { Circle, Defs, LinearGradient, Stop, Rect, Pattern } from 'react-native-svg';
 import { useSignedUrl } from '../../utils/media';
 import { FONTS } from './templates';
+import { WhiteView } from './WhiteItems';
 
 export const money = (cents) => '$' + Math.round((Number(cents) || 0) / 100).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',');
 export const daysUntil = (iso) => {
@@ -192,6 +193,7 @@ export function ItemView({ item }) {
     case 'text': return <TextView item={item} />;
     case 'sticker': return <StickerView item={item} />;
     case 'goal': return <GoalView item={item} />;
+    case 'stroke': case 'shape': case 'arrow': case 'note': return <WhiteView item={item} />;
     default: return <View style={{ width: item.w, height: item.h, backgroundColor: 'rgba(255,255,255,0.1)' }} />;
   }
 }

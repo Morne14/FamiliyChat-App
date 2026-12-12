@@ -9,6 +9,8 @@ import { isLightBg } from '../../components/boards/templates';
 import AddPhotoSheet from '../../components/boards/AddPhotoSheet';
 import GoalSheet from '../../components/boards/GoalSheet';
 import Sheet, { Btn } from '../../components/boards/Sheet';
+import { NoteSheet, ShapeSheet, ShapeEditSheet } from '../../components/boards/WhiteSheets';
+import { INK, NOTE_COLORS } from '../../components/boards/WhiteItems';
 import { TextSheet, StickerSheet, BackgroundSheet, FrameSheet, ShareSheet, CropModal } from '../../components/boards/Sheets';
 import { boardGet, boardSave, boardPut, boardRemove, boardRestore, boardDelete, boardLeave, newId } from '../../api/boards.api';
 import { supabase } from '../../lib/supabase';
@@ -40,6 +42,8 @@ export default function BoardScreen({ navigation, route }) {
   const [undo, setUndo] = useState(null);
   const [playing, setPlaying] = useState(null);        // null | { i, paused }
   const [title, setTitle] = useState('');
+  const [pen, setPen] = useState(null);                // null | { mode: 'pen'|'erase', color, px, hl }  (whiteboards)
+  const eraseBuf = useRef([]);
 
   const itemsRef = useRef(items); itemsRef.current = items;
   const boardRef = useRef(board); boardRef.current = board;
@@ -50,6 +54,7 @@ export default function BoardScreen({ navigation, route }) {
   const sel = items.find((i) => i.id === selectedId) || null;
   const editItem = items.find((i) => i.id === editId) || null;
   const light = isLightBg(board?.bg);
+  const wb = board?.kind === 'whiteboard';
 
   // ---------- loading ----------
   const apply = useCallback((b, first) => {
@@ -159,6 +164,29 @@ export default function BoardScreen({ navigation, route }) {
   };
   const addSticker = (emoji) => { const k = clamp(1 / sc.value, 0.5, 4), { cx, cy } = spot(k), s = 110 * k; addItems([{ id: newId(), type: 'sticker', x: cx - s / 2, y: cy - s / 2, w: s, h: s, data: { emoji } }]); };
 
+  // ---------- whiteboard ----------
+  const inkNow = light ? '#1d1d1f' : '#ffffff';
+  const startPen = (mode) => { setSelectedId(null); setPen((p) => ({ mode, color: p?.color || inkNow, px: p?.px || 4, hl: mode === 'pen' ? !!p?.hl : false })); };
+  const onStroke = (st) => {
+    const id = newId(), z = topZ() + 1, it = { id, type: 'stroke', x: st.x, y: st.y, w: st.w, h: st.h, rot: 0, z, data: st.data, achievedAt: null };
+    setItems((c) => [...c, it].sort(byZ));
+    queue(id, { type: 'stroke', x: st.x, y: st.y, w: st.w, h: st.h, rot: 0, z, data: st.data });
+    clearTimeout(timer.current); timer.current = setTimeout(flush, 120);          // strokes go out fast so others see them
+  };
+  const onEraseHit = (ids) => { eraseBuf.current.push(...ids); ids.forEach((i) => pending.current.delete(i)); setItems((c) => c.filter((i) => !ids.includes(i.id))); };
+  const onEraseEnd = () => { const ids = eraseBuf.current; eraseBuf.current = []; if (ids.length) remove(ids); };
+  const addNote = () => {
+    const k = clamp(1 / sc.value, 0.5, 4), { cx, cy } = spot(k), w = 230 * k;
+    const n = { id: newId(), type: 'note', x: cx - w / 2, y: cy - w / 2, w, h: w, rot: ((items.length * 5) % 9) - 4, data: { text: '', color: NOTE_COLORS[items.filter((i) => i.type === 'note').length % NOTE_COLORS.length] } };
+    addItems([n]); setEditId(n.id); setSheet('note');
+  };
+  const addShape = (kind) => {
+    const k = clamp(1 / sc.value, 0.5, 4), { cx, cy } = spot(k);
+    const line = kind === 'arrow' || kind === 'line' || kind === 'double';
+    const w = (line ? 300 : 240) * k, h = (line ? 40 : 170) * k;
+    addItems([{ id: newId(), type: line ? 'arrow' : 'shape', x: cx - w / 2, y: cy - h / 2, w, h, data: line ? { kind, color: inkNow, sw: Math.round(5 * k) } : { kind, stroke: inkNow, sw: Math.round(4 * k) } }]);
+  };
+
   // ---------- changing ----------
   const remove = async (ids) => {
     setItems((c) => c.filter((i) => !ids.includes(i.id))); setSelectedId(null); ids.forEach((i) => pending.current.delete(i));
@@ -200,6 +228,7 @@ export default function BoardScreen({ navigation, route }) {
   const open = (it) => {
     setEditId(it.id);
     if (it.type === 'goal') setSheet('goal'); else if (it.type === 'text') setSheet('text'); else if (it.type === 'photo') setSheet('frame');
+    else if (it.type === 'note') setSheet('note'); else if (it.type === 'shape' || it.type === 'arrow') setSheet('shape-edit');
   };
   const onPhotoAdded = (list) => {
     if (photoFor === 'bg') setBg({ type: 'photo', url: list[0].url });
@@ -243,12 +272,12 @@ export default function BoardScreen({ navigation, route }) {
   const people = (board.members || []).length;
   return (
     <View style={{ flex: 1, backgroundColor: '#14161c' }}>
-      <BoardCanvas items={items} bg={board.bg} selectedId={playing ? null : selectedId} canEdit={canEdit && !playing} tx={tx} ty={ty} sc={sc}
+      <BoardCanvas items={items} bg={board.bg} selectedId={playing ? null : selectedId} canEdit={canEdit && !playing && !pen} draw={canEdit && pen ? pen : null} onStroke={onStroke} onEraseHit={onEraseHit} onEraseEnd={onEraseEnd} tx={tx} ty={ty} sc={sc}
         onSelect={(id) => !playing && setSelectedId(id)} onOpen={(it) => !playing && open(it)} onLive={live} onCommit={commit} onSize={(w, h) => setSize({ w, h })} />
       {items.length === 0 && !playing && (
         <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
-          <Text style={{ color: light ? '#333' : '#fff', opacity: 0.85, fontSize: 26, fontFamily: 'InstrumentSerif', textAlign: 'center' }}>{canEdit ? 'What do you dream of?' : 'Nothing here yet'}</Text>
-          {canEdit && <Text style={{ color: light ? '#333' : '#fff', opacity: 0.6, marginTop: 6 }}>Add a picture, a goal or a few big words</Text>}
+          <Text style={{ color: light ? '#333' : '#fff', opacity: 0.85, fontSize: 26, fontFamily: 'InstrumentSerif', textAlign: 'center' }}>{wb ? (canEdit ? 'A blank page' : 'Nothing here yet') : canEdit ? 'What do you dream of?' : 'Nothing here yet'}</Text>
+          {canEdit && <Text style={{ color: light ? '#333' : '#fff', opacity: 0.6, marginTop: 6 }}>{wb ? 'Draw, add shapes, sticky notes or words' : 'Add a picture, a goal or a few big words'}</Text>}
         </View>
       )}
 
@@ -260,7 +289,7 @@ export default function BoardScreen({ navigation, route }) {
             <Text style={s.title} numberOfLines={1}>{board.title}</Text>
             <Text style={s.sub}>{board.offline ? 'Offline copy' : save === 'saving' ? 'Saving…' : save === 'retry' ? 'Not saved yet, retrying…' : board.role === 'view' ? 'View only' : board.familyBoard ? 'Everyone' : people ? `Shared with ${people}` : 'Only you'}</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={s.round} onPress={() => { setSelectedId(null); setPlaying({ i: 0, paused: false }); }} accessibilityLabel="Play my board"><Ionicons name="play" size={20} color={ink} /></TouchableOpacity>
+          {!wb && <TouchableOpacity style={s.round} onPress={() => { setSelectedId(null); setPlaying({ i: 0, paused: false }); }} accessibilityLabel="Play my board"><Ionicons name="play" size={20} color={ink} /></TouchableOpacity>}
           <TouchableOpacity style={s.round} onPress={() => setSheet('share')} accessibilityLabel="Share"><Ionicons name={board.familyBoard || people ? 'people' : 'person-add-outline'} size={20} color={ink} /></TouchableOpacity>
           <TouchableOpacity style={s.round} onPress={() => setSheet('menu')} accessibilityLabel="More"><Ionicons name="ellipsis-horizontal" size={22} color={ink} /></TouchableOpacity>
         </View>
@@ -269,11 +298,24 @@ export default function BoardScreen({ navigation, route }) {
       {/* bottom: tools for the selected thing, else what to add */}
       {!playing && canEdit && (
         <View style={[s.bar, { paddingBottom: Math.max(insets.bottom, 10) }]}>
-          {sel ? (
+          {pen ? (
+            <View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[s.barRow, { gap: 10, paddingBottom: 6 }]}>
+                {INK.map((c) => <TouchableOpacity key={c} onPress={() => setPen((p) => ({ ...p, mode: 'pen', color: c }))} accessibilityLabel={`Pen colour ${c}`} style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: c, borderWidth: 3, borderColor: pen.mode === 'pen' && pen.color === c ? '#4ade80' : 'rgba(255,255,255,0.35)' }} />)}
+              </ScrollView>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.barRow}>
+                {[3, 6, 12].map((w) => <TouchableOpacity key={w} onPress={() => setPen((p) => ({ ...p, mode: 'pen', px: w }))} accessibilityLabel={`Pen size ${w}`} style={[s.tool, { width: 52 }]}><View style={{ width: 30, height: w, borderRadius: w, backgroundColor: pen.px === w && pen.mode === 'pen' ? '#4ade80' : '#fff' }} /></TouchableOpacity>)}
+                <Tool icon="brush-outline" label="Marker" tint={pen.hl ? '#4ade80' : undefined} onPress={() => setPen((p) => ({ ...p, mode: 'pen', hl: !p.hl }))} />
+                <Tool icon="remove-circle-outline" label="Eraser" tint={pen.mode === 'erase' ? '#4ade80' : undefined} onPress={() => setPen((p) => (p.mode === 'erase' ? { ...p, mode: 'pen' } : { ...p, mode: 'erase' }))} />
+                <Tool icon="checkmark" label="Done" onPress={() => setPen(null)} />
+              </ScrollView>
+            </View>
+          ) : sel ? (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.barRow}>
               {sel.type === 'photo' && <Tool icon="crop" label="Crop" onPress={() => { setEditId(sel.id); setSheet('crop'); }} />}
               {sel.type === 'photo' && <Tool icon="albums-outline" label="Frame" onPress={() => { setEditId(sel.id); setSheet('frame'); }} />}
               {sel.type === 'text' && <Tool icon="create-outline" label="Edit" onPress={() => { setEditId(sel.id); setSheet('text'); }} />}
+              {(sel.type === 'note' || sel.type === 'shape' || sel.type === 'arrow') && <Tool icon="create-outline" label="Edit" onPress={() => open(sel)} />}
               {sel.type === 'goal' && <Tool icon="flag-outline" label="Open" onPress={() => { setEditId(sel.id); setSheet('goal'); }} />}
               {sel.type === 'goal' && <Tool icon={sel.achievedAt ? 'refresh' : 'trophy-outline'} label={sel.achievedAt ? 'Undo ✓' : 'Achieved'} tint="#ffd54a"
                 onPress={async () => { commit(sel.id, { achieved: !sel.achievedAt }); const out = await flush(); if (!sel.achievedAt) setConfetti((n) => n + 1); if (out[0]) goalItem(out[0]); }} />}
@@ -285,10 +327,14 @@ export default function BoardScreen({ navigation, route }) {
             </ScrollView>
           ) : (
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.barRow}>
+              {wb && <Tool icon="pencil" label="Pen" onPress={() => startPen('pen')} />}
+              {wb && <Tool icon="remove-circle-outline" label="Eraser" onPress={() => startPen('erase')} />}
+              {wb && <Tool icon="shapes-outline" label="Shapes" onPress={() => setSheet('shapes')} />}
+              {wb && <Tool icon="document-text-outline" label="Note" onPress={addNote} />}
               <Tool icon="image" label="Photo" onPress={() => { setPhotoFor('canvas'); setSheet('photo'); }} />
-              <Tool icon="flag" label="Goal" onPress={addGoal} />
+              {!wb && <Tool icon="flag" label="Goal" onPress={addGoal} />}
               <Tool icon="text" label="Words" onPress={addText} />
-              <Tool icon="happy-outline" label="Stickers" onPress={() => setSheet('sticker')} />
+              {!wb && <Tool icon="happy-outline" label="Stickers" onPress={() => setSheet('sticker')} />}
               <Tool icon="color-palette-outline" label="Look" onPress={() => setSheet('bg')} />
               <Tool icon="scan-outline" label="Fit all" onPress={() => fitAll(true)} />
             </ScrollView>
@@ -331,6 +377,9 @@ export default function BoardScreen({ navigation, route }) {
       <TextSheet visible={sheet === 'text'} item={editItem?.type === 'text' ? editItem : null} onClose={() => setSheet(null)} onApply={(id, data) => commit(id, { data })} />
       <FrameSheet visible={sheet === 'frame'} item={editItem?.type === 'photo' ? editItem : null} onClose={() => setSheet(null)} onApply={(id, data) => commit(id, { data })} />
       <CropModal visible={sheet === 'crop'} item={editItem?.type === 'photo' ? editItem : null} onClose={() => setSheet(null)} onApply={(id, patch) => commit(id, patch)} />
+      <NoteSheet visible={sheet === 'note'} item={editItem?.type === 'note' ? editItem : null} onClose={() => setSheet(null)} onApply={(id, data) => commit(id, { data })} />
+      <ShapeSheet visible={sheet === 'shapes'} onClose={() => setSheet(null)} onPick={addShape} />
+      <ShapeEditSheet visible={sheet === 'shape-edit'} item={editItem && (editItem.type === 'shape' || editItem.type === 'arrow') ? editItem : null} onClose={() => setSheet(null)} onApply={(id, data) => commit(id, { data })} />
       <StickerSheet visible={sheet === 'sticker'} onClose={() => setSheet(null)} onPick={addSticker} />
       <BackgroundSheet visible={sheet === 'bg'} bg={board.bg} onClose={() => setSheet(null)} onPick={setBg} onPhoto={() => { setPhotoFor('bg'); setSheet('photo'); }} />
       <ShareSheet visible={sheet === 'share'} board={board} onClose={() => setSheet(null)} onMembers={(m) => setBoard((b) => ({ ...b, members: m }))} />

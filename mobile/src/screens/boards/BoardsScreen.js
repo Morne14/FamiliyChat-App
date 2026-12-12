@@ -7,7 +7,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { useSignedUrl } from '../../utils/media';
 import { Background } from '../../components/boards/BoardItems';
 import Sheet, { Btn } from '../../components/boards/Sheet';
-import { TEMPLATES } from '../../components/boards/templates';
+import { TEMPLATES, BACKGROUNDS } from '../../components/boards/templates';
 import { boardList, boardSave } from '../../api/boards.api';
 import { logError } from '../../utils/logger';
 
@@ -38,15 +38,16 @@ export default function BoardsScreen({ navigation }) {
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [kind, setKind] = useState('vision');       // vision | whiteboard
   const [newOpen, setNewOpen] = useState(false);
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
   const cols = width >= 700 ? 3 : 2, cell = (Math.min(width, 1000) - 16 * 2 - 12 * (cols - 1)) / cols;
 
   const load = useCallback(async () => {
-    try { setData(await boardList('vision')); setErr(''); } catch (e) { logError('boards', e); setErr('Could not load your boards.'); }
-  }, []);
-  useFocusEffect(useCallback(() => { load(); }, [load]));
+    try { setData(await boardList(kind)); setErr(''); } catch (e) { logError('boards', e); setErr('Could not load your boards.'); }
+  }, [kind]);
+  useFocusEffect(useCallback(() => { setData(null); load(); }, [load]));
 
   const create = async (t) => {
     setBusy(true);
@@ -56,6 +57,16 @@ export default function BoardsScreen({ navigation }) {
     } catch (e) { Alert.alert('Could not make the board', e.message || 'Try again'); }
     setBusy(false);
   };
+  const createWhite = async (bg) => {
+    setBusy(true);
+    try {
+      const b = await boardSave(null, { kind: 'whiteboard', title: name.trim() || 'Whiteboard', template: 'white', background: { type: bg.type, value: bg.value } });
+      setNewOpen(false); setName(''); navigation.navigate('Board', { id: b.id });
+    } catch (e) { Alert.alert('Could not make the whiteboard', e.message || 'Try again'); }
+    setBusy(false);
+  };
+  const WB_BGS = [BACKGROUNDS[1], BACKGROUNDS[13], BACKGROUNDS[0], BACKGROUNDS[12]];
+  const wb = kind === 'whiteboard';
   const boards = data?.boards || [], fam = boards.find((b) => b.familyBoard), mine = boards.filter((b) => b.mine && !b.familyBoard), shared = boards.filter((b) => !b.mine && !b.familyBoard);
   const sub = (b) => [b.goals ? `${b.goals} goal${b.goals === 1 ? '' : 's'}` : null, b.achieved ? `${b.achieved} achieved` : null, !b.goals && b.items ? `${b.items} thing${b.items === 1 ? '' : 's'}` : null].filter(Boolean).join(' · ') || 'Empty';
   const Card = ({ b }) => (
@@ -75,6 +86,13 @@ export default function BoardsScreen({ navigation }) {
           <Ionicons name="add" size={20} color="#fff" /><Text style={{ color: '#fff', fontWeight: '700' }}>New</Text>
         </TouchableOpacity>
       </View>
+      <View style={{ flexDirection: 'row', marginHorizontal: 16, marginBottom: 4, backgroundColor: colors.surface, borderRadius: 14, padding: 3 }}>
+        {[['vision', 'Dreams'], ['whiteboard', 'Whiteboards']].map(([k, l]) => (
+          <TouchableOpacity key={k} onPress={() => { if (k !== kind) { setData(null); setKind(k); } }} accessibilityRole="button" accessibilityLabel={l} style={{ flex: 1, alignItems: 'center', paddingVertical: 8, borderRadius: 11, backgroundColor: kind === k ? colors.primary : 'transparent' }}>
+            <Text style={{ color: kind === k ? '#fff' : colors.textSecondary, fontWeight: '700' }}>{l}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
       {!data && !err ? <ActivityIndicator color={colors.primary} style={{ marginTop: 40 }} /> : (
         <ScrollView contentContainerStyle={{ paddingBottom: 40 }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}>
           {!!err && <Text style={{ color: colors.error, padding: 16 }}>{err}</Text>}
@@ -88,7 +106,7 @@ export default function BoardsScreen({ navigation }) {
               </View>
             </TouchableOpacity>
           )}
-          {(data?.achieved || 0) > 0 && (
+          {!wb && (data?.achieved || 0) > 0 && (
             <TouchableOpacity onPress={() => navigation.navigate('Achieved')} accessibilityLabel="Achieved wall"
               style={{ marginHorizontal: 16, marginTop: 14, backgroundColor: colors.surface, borderRadius: 18, padding: 14, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
               <Text style={{ fontSize: 28 }}>🏆</Text>
@@ -96,21 +114,31 @@ export default function BoardsScreen({ navigation }) {
               <Ionicons name="chevron-forward" size={20} color={colors.textTertiary} />
             </TouchableOpacity>
           )}
-          <Text style={head}>MY BOARDS</Text>
+          <Text style={head}>{wb ? 'MY WHITEBOARDS' : 'MY BOARDS'}</Text>
           {mine.length ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16 }}>{mine.map((b) => <Card key={b.id} b={b} />)}</View> : (
             <TouchableOpacity onPress={() => setNewOpen(true)} style={{ marginHorizontal: 16, borderRadius: 20, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border, padding: 26, alignItems: 'center' }} accessibilityLabel="Start your first board">
-              <Text style={{ fontSize: 40 }}>✨</Text>
-              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', marginTop: 8 }}>Start your first board</Text>
-              <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 4 }}>Pictures, goals and big words for the life you want. Only you see it until you share it.</Text>
+              <Text style={{ fontSize: 40 }}>{wb ? '✏️' : '✨'}</Text>
+              <Text style={{ color: colors.text, fontSize: 18, fontWeight: '700', marginTop: 8 }}>{wb ? 'Start your first whiteboard' : 'Start your first board'}</Text>
+              <Text style={{ color: colors.textSecondary, textAlign: 'center', marginTop: 4 }}>{wb ? 'Draw, sketch plans, add sticky notes and shapes. Share it and draw together.' : 'Pictures, goals and big words for the life you want. Only you see it until you share it.'}</Text>
             </TouchableOpacity>
           )}
           {shared.length > 0 && <><Text style={head}>SHARED WITH ME</Text><View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, paddingHorizontal: 16 }}>{shared.map((b) => <Card key={b.id} b={b} />)}</View></>}
         </ScrollView>
       )}
 
-      <Sheet visible={newOpen} onClose={() => setNewOpen(false)} tall title="New board">
+      <Sheet visible={newOpen} onClose={() => setNewOpen(false)} tall title={wb ? 'New whiteboard' : 'New board'}>
         <TextInput value={name} onChangeText={setName} maxLength={80} placeholder="Name (optional)" placeholderTextColor={colors.textTertiary}
           style={{ backgroundColor: colors.surface, color: colors.text, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, fontSize: 16, marginBottom: 14 }} />
+        {wb ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            {WB_BGS.map((bg) => (
+              <TouchableOpacity key={bg.name} disabled={busy} onPress={() => createWhite(bg)} accessibilityLabel={`${bg.name} whiteboard`} style={{ width: '48%' }}>
+                <View style={{ height: 96, borderRadius: 16, overflow: 'hidden' }}><Background bg={bg} /></View>
+                <Text style={{ color: colors.text, fontWeight: '700', marginTop: 5 }}>{bg.name}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
           {TEMPLATES.map((t) => (
             <TouchableOpacity key={t.key} disabled={busy} onPress={() => create(t)} accessibilityLabel={`${t.name} template`} style={{ width: '48%' }}>
@@ -120,6 +148,7 @@ export default function BoardsScreen({ navigation }) {
             </TouchableOpacity>
           ))}
         </View>
+        )}
         {busy && <ActivityIndicator color={colors.primary} style={{ marginTop: 14 }} />}
       </Sheet>
     </SafeAreaView>
