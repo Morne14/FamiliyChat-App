@@ -97,19 +97,23 @@ async function tick() {
   } catch (e) {
     failures++;
     if (failures === 1 || failures % 30 === 0) log(`sync failed (${failures}x): ${e.message}`);
-    if (/Invalid hub token/.test(e.message)) { console.error('The hub token was rejected. Add the hub again in the app and update FC_HUB_TOKEN.'); process.exit(2); }
+    if (/Invalid hub token/.test(e.message)) { console.error('The hub token was rejected. Add the hub again in the app and update FC_HUB_TOKEN.'); fatal = 2; }
   }
 }
 
+let fatal = 0;   // set when the bridge must stop for good (e.g. 2 = hub token rejected)
 async function loop() {
   log(`bridge started (${SIM ? 'SIMULATED house' : [process.env.EVL_HOST && `Envisalink ${process.env.EVL_HOST}`, process.env.TAPO_CAMERAS && `Tapo ${process.env.TAPO_CAMERAS.split(',').length} camera(s)`, fs.existsSync(require('./drivers/homekit').DEFAULT_FILE) && 'HomeKit thermostat', fs.existsSync(path.join(__dirname, 'tuya-devices.json')) && 'Smart Life', process.env.HA_URL && `Home Assistant ${process.env.HA_URL}`].filter(Boolean).join(' + ')})`);
   do {
     const t0 = Date.now();
     await tick();
-    if (ONCE) break;
+    if (ONCE || fatal) break;
     await new Promise((r) => setTimeout(r, Math.max(200, INTERVAL_MS - (Date.now() - t0))));
   } while (true);
   source.close?.();
+  // exit code 2 tells the service to wait for a fix. Leave a moment for sockets to close first: exiting in the middle
+  // of a request crashes Node on Windows, and then the service would restart it every few seconds.
+  if (fatal) { process.exitCode = fatal; setTimeout(() => process.exit(fatal), 1000).unref(); }
 }
 
 // ---------- Home Assistant (REST API on the local network) ----------

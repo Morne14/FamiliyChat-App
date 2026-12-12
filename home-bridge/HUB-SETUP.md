@@ -20,6 +20,11 @@ Already have: Tapo camera, ecobee Essential, Smart Life devices. (Cync: see the 
 
 ---
 
+> **Using a Windows PC instead of a Raspberry Pi?** Do step 1, then follow
+> [Windows PC instead of a Pi](#windows-pc-instead-of-a-pi) at the end instead of steps 2–3.
+> Every other step is the same: run the `familychat-bridge` commands in a PowerShell window opened
+> with **Run as administrator**.
+
 ## 1. Give every device a fixed address (router)
 
 In your router's settings, find **DHCP reservation** (sometimes "static lease" or "address reservation")
@@ -169,3 +174,35 @@ again: settings, pairings and keys are kept.
 
 Not connected to the hub yet. First run the test in the app: **Home tab → Connect Cync lights
 (test)**. If it lists your lights, switching them will run on FamilyChat's server (no hub needed).
+
+---
+
+## Windows PC instead of a Pi
+
+Any Windows 10/11 PC that stays on and is plugged into the router (a cable is best). The bridge uses
+about 100 MB of memory and almost no CPU, so the PC can still be used for other things.
+
+1. Copy the `home-bridge` folder to the PC (USB stick, or from GitHub).
+2. Open **PowerShell as administrator** (Start → type PowerShell → right-click → Run as administrator), then:
+
+```powershell
+cd C:\path\to\home-bridge
+powershell -ExecutionPolicy Bypass -File .\install-windows.ps1
+```
+
+   It installs Node.js and Python if they're missing, copies the bridge to
+   `C:\ProgramData\FamilyChatBridge` (readable only by administrators), starts it at boot as a hidden
+   background task that restarts itself after a crash, lets it find devices on your **Private** home
+   network, and stops the PC going to sleep while plugged in.
+3. Close that window, open a **new** administrator PowerShell, and carry on from **step 4** above
+   (`familychat-bridge setup`, `pair-thermostat`, `smartlife-keys`, `check`, `start`).
+
+Good to know on Windows:
+- Your home network must be set to **Private** (Settings → Network & internet → your connection),
+  or the thermostat and Smart Life devices can't be found. The installer warns you if it's Public.
+- The bridge runs without anyone logged in. Windows Update restarts are fine: it starts again on its own.
+- Log file: `C:\ProgramData\FamilyChatBridge\logs\bridge.log` (`familychat-bridge log` shows it live).
+- To update: copy the new `home-bridge` folder over and run `install-windows.ps1` again; settings,
+  pairings and keys are kept.
+- To remove: `familychat-bridge stop`, then delete the "FamilyChat Bridge" task in Task Scheduler and the
+  `C:\ProgramData\FamilyChatBridge` folder.
