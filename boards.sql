@@ -505,3 +505,15 @@ END $$;
 REVOKE ALL ON FUNCTION familychat.board_goal_view(familychat."BoardItem", text), familychat.board_item_json(familychat."BoardItem", text),
   familychat.board_clean_data(text, jsonb, jsonb), familychat.board_card(familychat."Board", text), familychat.board_goal_need(text, text),
   familychat.board_media_path(text) FROM PUBLIC, anon, authenticated;
+
+-- ---------- board-photos function (service role): who may search for pictures ----------
+-- NULL = go ahead, else the reason. Searching is for parents (it's Jarvis's "find me a picture").
+CREATE OR REPLACE FUNCTION public.board_photo_check(p_user text, p_search boolean) RETURNS text LANGUAGE plpgsql STABLE SECURITY DEFINER
+  SET search_path TO 'familychat', 'public' AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "User" WHERE id = p_user AND "isActive" AND NOT "isBot") THEN RETURN 'Your account is not active'; END IF;
+  IF p_search AND coalesce(familychat.jarvis_level(p_user), 'child') = 'child' THEN RETURN 'Picture search is for parents. You can still add your own photos or a link.'; END IF;
+  RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION public.board_photo_check(text, boolean) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.board_photo_check(text, boolean) TO service_role;

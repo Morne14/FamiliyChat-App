@@ -14,3 +14,8 @@
 export const FEATURES = {
   calls: false,
 };
+
+// Boards (vision board / whiteboard): while it is being tested only these accounts see the Boards tab.
+// Set to null to turn it on for everyone.
+export const BOARDS_PREVIEW = ['3a7b2485-b513-45ff-ab5f-e2569df4ddfd'];
+export const boardsOn = (user) => !!user && (BOARDS_PREVIEW === null || BOARDS_PREVIEW.includes(user.id));

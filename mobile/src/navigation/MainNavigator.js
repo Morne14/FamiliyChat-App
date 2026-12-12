@@ -12,6 +12,9 @@ import { logError } from '../utils/logger';
 
 import ChatsSplitScreen from '../screens/main/ChatsSplitScreen';
 import { withMaxWidth } from '../components/layout/Tablet';
+import BoardsScreen from '../screens/boards/BoardsScreen';
+import BoardScreen from '../screens/boards/BoardScreen';
+import AchievedScreen from '../screens/boards/AchievedScreen';
 import StatusScreen from '../screens/main/StatusScreen';
 import CallsScreen from '../screens/main/CallsScreen';
 import SettingsScreen from '../screens/profile/SettingsScreen';
@@ -50,7 +53,7 @@ import { syncTimeZone } from '../api/chat.api';
 import TaskAddScreen from '../screens/planner/TaskAddScreen';
 import TaskListScreen from '../screens/planner/TaskListScreen';
 import ShareToChatScreen from '../screens/main/ShareToChatScreen';
-import { FEATURES } from '../config';
+import { FEATURES, boardsOn } from '../config';
 import { getPendingShare, clearPendingShare, addShareListener } from '../native/shareIntent';
 import { navigationRef } from './navigationRef';
 
@@ -60,7 +63,7 @@ const SHARE_EXT_MIME = {
 };
 
 // tablets: keep screens to a readable width (phones unchanged)
-const W = { PlannerScreen: withMaxWidth(PlannerScreen), CookbookScreen: withMaxWidth(CookbookScreen), MoneyScreen: withMaxWidth(MoneyScreen), HomeScreen: withMaxWidth(HomeScreen), StatusScreen: withMaxWidth(StatusScreen), CallsScreen: withMaxWidth(CallsScreen), SettingsScreen: withMaxWidth(SettingsScreen), RecipeScreen: withMaxWidth(RecipeScreen), RecipeImportScreen: withMaxWidth(RecipeImportScreen), ContactsScreen: withMaxWidth(ContactsScreen), NewGroupScreen: withMaxWidth(NewGroupScreen), GroupInfoScreen: withMaxWidth(GroupInfoScreen), GroupEditScreen: withMaxWidth(GroupEditScreen), AddMembersScreen: withMaxWidth(AddMembersScreen), SearchChatScreen: withMaxWidth(SearchChatScreen), ProfileScreen: withMaxWidth(ProfileScreen), EditProfileScreen: withMaxWidth(EditProfileScreen), ChangePasswordScreen: withMaxWidth(ChangePasswordScreen), DebugLogScreen: withMaxWidth(DebugLogScreen), StarredMessagesScreen: withMaxWidth(StarredMessagesScreen), BotsScreen: withMaxWidth(BotsScreen), JarvisScreen: withMaxWidth(JarvisScreen), CyncTestScreen: withMaxWidth(CyncTestScreen), HomeAutomationScreen: withMaxWidth(HomeAutomationScreen), HomeHistoryScreen: withMaxWidth(HomeHistoryScreen), ArrangeChatsScreen: withMaxWidth(ArrangeChatsScreen), EventEditScreen: withMaxWidth(EventEditScreen), TaskListScreen: withMaxWidth(TaskListScreen), TaskAddScreen: withMaxWidth(TaskAddScreen), AdminScreen: withMaxWidth(AdminScreen), ShareToChatScreen: withMaxWidth(ShareToChatScreen) };
+const W = { BoardsScreen: withMaxWidth(BoardsScreen, 1000), AchievedScreen: withMaxWidth(AchievedScreen, 1000), PlannerScreen: withMaxWidth(PlannerScreen), CookbookScreen: withMaxWidth(CookbookScreen), MoneyScreen: withMaxWidth(MoneyScreen), HomeScreen: withMaxWidth(HomeScreen), StatusScreen: withMaxWidth(StatusScreen), CallsScreen: withMaxWidth(CallsScreen), SettingsScreen: withMaxWidth(SettingsScreen), RecipeScreen: withMaxWidth(RecipeScreen), RecipeImportScreen: withMaxWidth(RecipeImportScreen), ContactsScreen: withMaxWidth(ContactsScreen), NewGroupScreen: withMaxWidth(NewGroupScreen), GroupInfoScreen: withMaxWidth(GroupInfoScreen), GroupEditScreen: withMaxWidth(GroupEditScreen), AddMembersScreen: withMaxWidth(AddMembersScreen), SearchChatScreen: withMaxWidth(SearchChatScreen), ProfileScreen: withMaxWidth(ProfileScreen), EditProfileScreen: withMaxWidth(EditProfileScreen), ChangePasswordScreen: withMaxWidth(ChangePasswordScreen), DebugLogScreen: withMaxWidth(DebugLogScreen), StarredMessagesScreen: withMaxWidth(StarredMessagesScreen), BotsScreen: withMaxWidth(BotsScreen), JarvisScreen: withMaxWidth(JarvisScreen), CyncTestScreen: withMaxWidth(CyncTestScreen), HomeAutomationScreen: withMaxWidth(HomeAutomationScreen), HomeHistoryScreen: withMaxWidth(HomeHistoryScreen), ArrangeChatsScreen: withMaxWidth(ArrangeChatsScreen), EventEditScreen: withMaxWidth(EventEditScreen), TaskListScreen: withMaxWidth(TaskListScreen), TaskAddScreen: withMaxWidth(TaskAddScreen), AdminScreen: withMaxWidth(AdminScreen), ShareToChatScreen: withMaxWidth(ShareToChatScreen) };
 
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
@@ -85,6 +88,7 @@ function TabNavigator() {
             Chats: focused ? 'chatbubbles' : 'chatbubbles-outline',
             Status: focused ? 'ellipse' : 'ellipse-outline',
             Planner: focused ? 'calendar' : 'calendar-outline',
+            Boards: focused ? 'images' : 'images-outline',
             Money: focused ? 'wallet' : 'wallet-outline',
             Cookbook: focused ? 'restaurant' : 'restaurant-outline',
             Home: focused ? 'shield-checkmark' : 'shield-checkmark-outline',
@@ -97,6 +101,7 @@ function TabNavigator() {
     >
       <Tab.Screen name="Chats" component={ChatsSplitScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
       <Tab.Screen name="Planner" component={W.PlannerScreen} />
+      {boardsOn(user) && <Tab.Screen name="Boards" component={W.BoardsScreen} />}
       <Tab.Screen name="Cookbook" component={W.CookbookScreen} />
       <Tab.Screen name="Money" component={W.MoneyScreen} />
       {/* alarm, cameras, smart home: adults only (the server refuses children too) */}
@@ -230,6 +235,8 @@ export default function MainNavigator() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Tabs" component={TabNavigator} />
       <Stack.Screen name="Chat" component={ChatScreen} options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="Board" component={BoardScreen} options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="Achieved" component={W.AchievedScreen} />
       <Stack.Screen name="Recipe" component={W.RecipeScreen} options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="RecipeImport" component={W.RecipeImportScreen} />
       <Stack.Screen name="Contacts" component={W.ContactsScreen} />

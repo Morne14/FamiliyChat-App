@@ -39,3 +39,13 @@ gesture-handler and reanimated, which is all the drawing needs).
 - Drawing keeps up with the finger on a 500-stroke board
 - A shared board shows the other person's line within about 1 second
 - Nothing lost if the app closes mid-drawing
+
+## Vision board scope (agreed 12 Dec 2026)
+Photos: gallery, camera, crop (native editor), frames (none / polaroid / tape / round / shadow), captions,
+photo from a web link (page picture), "Jarvis finds pictures" (adults; free Openverse library, no key).
+Look: ready templates (My 2027, Dream home, Travel, Health, Money, blank), backgrounds (colours, gradients, paper, photo),
+stickers + emoji + fonts for big words, "Play my board" slideshow. (Save-as-image / send-to-chat needs a native module -> next APK.)
+Goals: goal cards with steps -> real Planner tasks, progress ring, money goals (own target or linked to a Money goal),
+Achieved stamp + Achieved wall. Family dreams board shared by everyone.
+Build order: vision board first; whiteboard reuses the same tables / sharing / live sync.
+Status: database done (boards.sql, backend/audit-boards.js 62/62).
