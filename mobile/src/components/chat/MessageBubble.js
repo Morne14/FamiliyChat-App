@@ -2,7 +2,7 @@ import { logError } from '../../utils/logger';
 import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TouchableWithoutFeedback,
-  Image, Alert, Modal, TextInput, KeyboardAvoidingView, Platform, Linking, Dimensions } from 'react-native';
+  Image, Alert, Modal, TextInput, KeyboardAvoidingView, Platform, Linking, Dimensions, Share } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Video, ResizeMode } from 'expo-av';
 import * as MediaLibrary from 'expo-media-library';
@@ -84,6 +84,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const canEdit = isOwn && !isDeleted && message.type === 'TEXT';
   const isViewableMedia = message.type === 'IMAGE' || message.type === 'VIDEO';
   const isJarvis = message.senderId === JARVIS_ID;
+  const plainText = String(message.content || '').replace(/\[\[jarvis-[a-z]+:[^\]]*\]\]/g, '').trim();
   const jarvisParts = isJarvis && message.type === 'TEXT' ? splitJarvisMarkers(message.content) : null;
   const textContent = jarvisParts ? jarvisParts.clean : message.content;
   const linkUrl = message.type === 'TEXT' && !isDeleted ? extractUrl(textContent) : null;
@@ -441,6 +442,8 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
             <View style={s.menu}>
               {[
                 { label: 'Reply', icon: 'return-up-back', onPress: () => { onReply?.(); setMenuVisible(false); } },
+                // Android's share sheet has Copy and lets you send the words on to any app (no extra native module needed)
+                ...(message.type === 'TEXT' && !isDeleted && plainText ? [{ label: 'Copy / share', icon: 'copy-outline', onPress: () => { setMenuVisible(false); Share.share({ message: plainText }).catch(() => {}); } }] : []),
                 { label: 'Star', icon: 'star-outline', onPress: () => { handleStar(); setMenuVisible(false); } },
                 ...(canEdit ? [{ label: 'Edit', icon: 'create-outline', onPress: openEdit }] : []),
                 { label: 'Pin', icon: 'pin-outline', onPress: () => { handlePin(); setMenuVisible(false); } },

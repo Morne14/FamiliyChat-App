@@ -204,7 +204,7 @@ export function CropModal({ visible, item, onClose, onApply }) {
         <View style={{ position: 'absolute', bottom: 40, flexDirection: 'row', gap: 8, flexWrap: 'wrap', justifyContent: 'center', paddingHorizontal: 12 }}>
           {ASPECTS.map((x) => <Chip key={x.k} colors={{ ...colors, surface: '#222', border: '#444', text: '#fff', icon: '#ccc' }} label={x.n} on={asp === x.k} onPress={() => setAsp(x.k)} />)}
         </View>
-        <Text style={{ position: 'absolute', bottom: 100, color: 'rgba(255,255,255,0.6)', fontSize: 13 }}>Drag to move · pinch to zoom</Text>
+        <Text pointerEvents="none" style={{ position: 'absolute', bottom: 175, color: 'rgba(255,255,255,0.6)', fontSize: 13 }}>Drag to move · pinch to zoom</Text>
       </GestureHandlerRootView>
     </Modal>
   );

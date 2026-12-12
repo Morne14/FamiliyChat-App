@@ -4,7 +4,8 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useSharedValue, withTiming, Easing, cancelAnimation } from 'react-native-reanimated';
 import BoardCanvas, { boundsOf, fitBox } from '../../components/boards/BoardCanvas';
-import { Confetti, isLightBg } from '../../components/boards/BoardItems';
+import { Confetti } from '../../components/boards/BoardItems';
+import { isLightBg } from '../../components/boards/templates';
 import AddPhotoSheet from '../../components/boards/AddPhotoSheet';
 import GoalSheet from '../../components/boards/GoalSheet';
 import Sheet, { Btn } from '../../components/boards/Sheet';
@@ -121,9 +122,9 @@ export default function BoardScreen({ navigation, route }) {
 
   const live = useCallback((id, patch) => setItems((cur) => cur.map((i) => (i.id === id ? merge(i, patch) : i))), []);
   const commit = useCallback((id, patch) => {
-    // the server rebuilds the goal's whole data from what we send, so a goal edit sends the full (merged) data
+    // the server rebuilds an item's whole data from what we send, so any edit of data sends the full (merged) data
     const cur = itemsRef.current.find((i) => i.id === id);
-    const send = patch.data && cur && cur.type === 'goal' ? { ...patch, data: { ...cur.data, ...patch.data } } : patch;
+    const send = patch.data && cur ? { ...patch, data: { ...cur.data, ...patch.data } } : patch;
     setItems((c) => c.map((i) => (i.id === id ? merge(i, patch) : i)).sort(byZ)); queue(id, send);
   }, [queue]);
   const topZ = () => itemsRef.current.reduce((m, i) => Math.max(m, i.z), 0);

@@ -1,5 +1,5 @@
-import React from 'react';
-import { Modal, View, Text, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StyleSheet, KeyboardAvoidingView, Platform } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Modal, View, Text, TouchableOpacity, TouchableWithoutFeedback, ScrollView, StyleSheet, KeyboardAvoidingView, Platform, Keyboard } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useIsWide } from '../layout/Tablet';
@@ -8,10 +8,18 @@ import { useIsWide } from '../layout/Tablet';
 export default function Sheet({ visible, title, onClose, children, scroll = true, right, tall }) {
   const { colors } = useTheme();
   const wide = useIsWide();
+  // Inside a Modal Android does not push content above the keyboard by itself, so lift the sheet by hand.
+  const [kb, setKb] = useState(0);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return undefined;
+    const a = Keyboard.addListener('keyboardDidShow', e => setKb(e.endCoordinates?.height || 0));
+    const b = Keyboard.addListener('keyboardDidHide', () => setKb(0));
+    return () => { a.remove(); b.remove(); };
+  }, []);
   return (
     <Modal visible={!!visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center' }}>
+        <View style={{ flex: 1, justifyContent: 'flex-end', alignItems: 'center', paddingBottom: kb }}>
           <TouchableWithoutFeedback onPress={onClose}><View style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlay }]} /></TouchableWithoutFeedback>
           <View style={{ width: '100%', maxWidth: wide ? 640 : undefined, maxHeight: tall ? '92%' : '82%', backgroundColor: colors.background,
             borderTopLeftRadius: 22, borderTopRightRadius: 22, paddingTop: 8, paddingBottom: 14 }}>
@@ -21,7 +29,7 @@ export default function Sheet({ visible, title, onClose, children, scroll = true
               {right}
               <TouchableOpacity onPress={onClose} accessibilityLabel="Close" hitSlop={10}><Ionicons name="close" size={26} color={colors.icon} /></TouchableOpacity>
             </View>
-            {scroll ? <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 18, paddingTop: 8 }}>{children}</ScrollView>
+            {scroll ? <ScrollView keyboardShouldPersistTaps="handled" removeClippedSubviews={false} contentContainerStyle={{ padding: 18, paddingTop: 8 }}>{children}</ScrollView>
               : <View style={{ padding: 18, paddingTop: 8 }}>{children}</View>}
           </View>
         </View>

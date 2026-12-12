@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, TextInput, Image, ActivityIndicator, ScrollView, Alert, StyleSheet } from 'react-native';
+import { View, Text, TouchableOpacity, TextInput, Image, ActivityIndicator, ScrollView, Alert, StyleSheet, Pressable, useWindowDimensions } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { Ionicons } from '@expo/vector-icons';
 import Sheet from './Sheet';
@@ -13,6 +13,8 @@ import { logError } from '../../utils/logger';
 export default function AddPhotoSheet({ visible, onClose, onAdded, mode: startMode, forBackground }) {
   const { colors } = useTheme();
   const { user } = useAuth();
+  const { width: winW } = useWindowDimensions();
+  const tile = Math.floor((Math.min(winW, 640) - 36 - 16) / 3);   // 3 across inside the sheet's 18dp padding
   const [mode, setMode] = useState(startMode || null);       // null | 'link' | 'search'
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -45,7 +47,7 @@ export default function AddPhotoSheet({ visible, onClose, onAdded, mode: startMo
     const q = text.trim();
     if (!q) return;
     setBusy(true); setErr(''); setResults([]);
-    try { setResults(await boardPhotoLookup(mode === 'search' ? { search: q } : { url: q })); }
+    try { const got = await boardPhotoLookup(mode === 'search' ? { search: q } : { url: q }); setResults(got); if (!got.length) setErr('No pictures found. Try different words.'); }
     catch (e) { setErr(e.message || 'Could not find pictures'); }
     setBusy(false);
   };
@@ -91,11 +93,11 @@ export default function AddPhotoSheet({ visible, onClose, onAdded, mode: startMo
           </View>
           {!!err && <Text style={{ color: colors.error, marginTop: 10 }}>{err}</Text>}
           {busy && <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginTop: 12, marginHorizontal: -4 }}>
             {results.map((r, i) => (
-              <TouchableOpacity key={r.url + i} onPress={() => !busy && pick(r)} style={{ width: '31.5%', aspectRatio: 1, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surface }} accessibilityLabel={r.title || 'Use this picture'}>
+              <Pressable key={r.url + i} onPress={() => !busy && pick(r)} style={{ width: tile, height: tile, margin: 4, borderRadius: 12, overflow: 'hidden', backgroundColor: colors.surface }} accessibilityLabel={r.title || 'Use this picture'}>
                 <Image source={{ uri: r.thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-              </TouchableOpacity>
+              </Pressable>
             ))}
           </View>
           {mode === 'search' && results.length > 0 && <Text style={{ color: colors.textTertiary, fontSize: 12, marginTop: 10 }}>Free-to-use photos (Openverse). The photographer’s credit is kept with the picture.</Text>}
