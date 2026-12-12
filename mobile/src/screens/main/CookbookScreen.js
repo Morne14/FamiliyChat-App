@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, FlatList, TextInput, Activity
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
+import { useIsWide } from '../../components/layout/Tablet';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSignedUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
@@ -32,6 +33,9 @@ function Thumb({ item, s, colors, onPress }) {
 export default function CookbookScreen({ navigation }) {
   const { colors } = useTheme();
   const s = styles(colors);
+  // tablets: 3 recipes per row instead of 2
+  const cols = useIsWide() ? 3 : 2;
+  s.card = [s.card, { maxWidth: cols === 3 ? '33.3%' : '50%' }];
   const [search, setSearch] = useState('');
   const [tag, setTag] = useState(null);
   const [fav, setFav] = useState(false);
@@ -101,7 +105,7 @@ export default function CookbookScreen({ navigation }) {
       </View>
       {!data && !err ? <View style={s.center}><ActivityIndicator color={colors.primary} /></View> : (
         <FlatList
-          data={recipes} numColumns={2} keyExtractor={(r) => r.id}
+          key={'cols' + cols} data={recipes} numColumns={cols} keyExtractor={(r) => r.id}
           columnWrapperStyle={{ gap: 10 }} contentContainerStyle={{ padding: 12, gap: 10, paddingBottom: 90 }}
           renderItem={({ item }) => <Thumb item={item} s={s} colors={colors} onPress={() => navigation.navigate('Recipe', { id: item.id, title: item.title })} />}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await load(); setRefreshing(false); }} />}
