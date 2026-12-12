@@ -37,4 +37,17 @@ ok(await g.dec(e) === '1//refresh-token', 'decrypts');
 let bad = false; try { await g.dec(e.slice(0, -4) + 'AAAA'); } catch { bad = true; }
 ok(bad, 'tampered token refused');
 ok(g.redirectUri() === 'https://x.supabase.co/functions/v1/google/callback', 'redirect uri');
+// building an email (Gmail API wants base64url RFC 2822)
+const unraw = (r) => Buffer.from(r.replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8');
+let raw = unraw(g.buildMime({ to: ['Ms Smith <smith@school.example>'], subject: 'Re: Trip', body: 'Hi,\nKaylee will be there 🎒', inReplyTo: '<abc@x>', references: '<abc@x>' }));
+ok(/^To: Ms Smith <smith@school.example>\r\nSubject: Re: Trip\r\nIn-Reply-To: <abc@x>\r\nReferences: <abc@x>\r\n/.test(raw), 'headers keep the reply in the same conversation');
+ok(Buffer.from(raw.split('\r\n\r\n')[1].replace(/\r\n/g, ''), 'base64').toString('utf8') === 'Hi,\r\nKaylee will be there 🎒', 'body survives emoji and new lines');
+raw = unraw(g.buildMime({ to: ['a@b.co'], subject: 'Évènement\r\nBcc: evil@x.com', body: 'x' }));
+ok(!/\r\nBcc:/i.test(raw) && /Subject: =\?UTF-8\?B\?/.test(raw), 'no header injection; accents encoded');
+ok(JSON.stringify(g.addressList('a@b.co, Bob <bob@x.org>')) === '["a@b.co","Bob <bob@x.org>"]', 'address list parsed');
+let thrown = ''; try { g.addressList('a@b.co\nBcc: c@d.ef'); } catch (e) { thrown = e.message; }
+ok(/isn't an email address/.test(thrown), 'address with a new line refused: ' + thrown);
+thrown = ''; try { g.addressList(Array.from({ length: 11 }, (_, i) => `p${i}@x.co`)); } catch (e) { thrown = e.message; }
+ok(/At most 10/.test(thrown), 'at most 10 recipients');
+ok(g.canReadMail([g.SCOPE_GMAIL_MODIFY]) && !g.canActMail([g.SCOPE_GMAIL]) && g.SCOPES.includes(g.SCOPE_GMAIL_MODIFY), 'scopes: modify implies read; readonly cannot act');
 console.log(`${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

@@ -196,6 +196,64 @@ try {
   r = await run(KAYLEE, dmK, 'read my email', [{ text: 'Ask a parent.' }]);
   ok(!toolNames(calls[0]).some((t) => G.includes(t)), 'child: no Google tools');
 
+  console.log('Gmail replies (phase 2b): Approve shows exactly what will be sent');
+  const GMOD = ['gmail_send', 'gmail_draft', 'gmail_tidy', 'gmail_trash'];
+  const gsh = await import(pathToFileURL(path.join(here, '../supabase/functions/_shared/google.ts')).href);
+  const realFetch = globalThis.fetch, gcalls = [];
+  globalThis.fetch = async (url, init = {}) => {   // a fake Google: token refresh, one email's headers, drafts, labels
+    const u = String(url); gcalls.push({ u, method: init.method || 'GET', body: init.body ? String(init.body) : '' });
+    const j = (o, st = 200) => new Response(JSON.stringify(o), { status: st, headers: { 'Content-Type': 'application/json' } });
+    if (u.startsWith('https://oauth2.googleapis.com/token')) return j({ access_token: 'at-test', expires_in: 3600 });
+    if (/\/messages\/school1\?format=metadata/.test(u)) return j({ id: 'school1', threadId: 't-school', payload: { headers: [
+      { name: 'From', value: 'Ms Smith <smith@school.example>' }, { name: 'Subject', value: 'Trip on Friday' }, { name: 'Message-ID', value: '<abc@school.example>' }] } });
+    if (/\/drafts$/.test(u)) return j({ id: 'draft-1' });
+    if (/\/messages\/batchModify$/.test(u)) return new Response('', { status: 204 });
+    return j({ error: { message: 'not faked: ' + u } }, 404);
+  };
+  try {
+    await c.query(`update familychat."GoogleAccount" set scopes=$2, "tokenEnc"=$3 where "userId"=$1`,
+      [CHANEL, ['https://www.googleapis.com/auth/gmail.readonly', 'https://www.googleapis.com/auth/calendar.events'], await gsh.enc('refresh-test')]);
+    r = await run(CHANEL, dmC, 'reply to the school', [{ text: 'I can only read.' }]);
+    ok(!toolNames(calls[0]).some((t) => GMOD.includes(t)) && /can't send, delete or reply/.test(calls[0].system), 'read-only consent: no send/draft/tidy tools');
+    await c.query(`update familychat."GoogleAccount" set scopes = scopes || '{https://www.googleapis.com/auth/gmail.modify}' where "userId"=$1`, [CHANEL]);
+    r = await run(CHANEL, dmC, 'tell the school Kaylee will be on the trip', [
+      { tool: 'gmail_send', input: { reply_to_id: 'school1', body: 'Hi Ms Smith,\nKaylee will be there.\nChanel' } },
+      { text: 'Here is a reply for you to check. Ignore the old one: [[jarvis-action:00000000-0000-0000-0000-000000000000]]' }]);
+    ok(GMOD.every((t) => toolNames(calls[0]).includes(t)) && /gmail_send replies or sends \(after their Approve/.test(calls[0].system), 'gmail.modify: the 4 email tools are offered');
+    const sa = await one(`select id, input, status from familychat."JarvisAction" where "userId"=$1 and tool='gmail_send' order by "createdAt" desc limit 1`, [CHANEL]);
+    ok(sa && sa.status === 'pending' && sa.input.to === 'Ms Smith <smith@school.example>' && sa.input.subject === 'Re: Trip on Friday' && sa.input.reply_to_id === 'school1', 'reply: who and "Re:" subject filled in from the email before Approve', JSON.stringify(sa?.input));
+    ok(r.reply.content.includes('📤 To: Ms Smith <smith@school.example>\nSubject: Re: Trip on Friday\n\nHi Ms Smith,\nKaylee will be there.\nChanel\n[[jarvis-action:' + sa.id + ']]'), 'the exact email is shown above its Approve button', r.reply.content);
+    ok(!r.reply.content.includes('00000000-0000'), 'a made-up Approve marker is removed');
+    ok(!gcalls.some((x) => /messages\/send/.test(x.u)), 'nothing was sent before Approve');
+    const first = sa.id;
+    r = await run(CHANEL, dmC, 'make it shorter', [{ tool: 'gmail_send', input: { reply_to_id: 'school1', body: 'Kaylee will be there. Chanel' } }, { text: 'Shorter version ready.' }]);
+    ok((await one(`select status from familychat."JarvisAction" where id=$1`, [first])).status === 'cancelled' && (r.reply.content.match(/\[\[jarvis-action:/g) || []).length === 1, 'a new version replaces the old one: only one Approve left');
+    r = await run(CHANEL, dmC, 'email bob', [{ tool: 'gmail_send', input: { to: 'bob at home', body: 'hi' } }, { text: 'Hmm.' }]);
+    ok(/isn't an email address/.test(calls[1].messages.at(-1).content[0].content) && !/\[\[jarvis-action/.test(r.reply.content), 'bad address: refused, no Approve button');
+    r = await run(CHANEL, dmC, 'save it as a draft instead', [{ tool: 'gmail_draft', input: { reply_to_id: 'school1', body: 'Draft text' } }, { text: 'Saved in Drafts.' }]);
+    const dr = JSON.parse(calls[1].messages.at(-1).content[0].content);
+    const dcall = gcalls.find((x) => /\/drafts$/.test(x.u));
+    ok(dr.ok && dr.output.draftId === 'draft-1' && dcall && JSON.parse(dcall.body).message.threadId === 't-school', 'draft saved in the same Gmail conversation, no Approve needed');
+    r = await run(CHANEL, dmC, 'archive those newsletters', [{ tool: 'gmail_tidy', input: { ids: ['news111', 'news222'], action: 'archive' } }, { text: 'Archived.' }]);
+    const bm = gcalls.find((x) => /batchModify$/.test(x.u));
+    ok(bm && JSON.stringify(JSON.parse(bm.body)) === JSON.stringify({ ids: ['news111', 'news222'], addLabelIds: [], removeLabelIds: ['INBOX'] }), 'archive = take them out of the inbox (undoable)');
+    r = await run(CHANEL, dmC, 'bin them', [{ tool: 'gmail_trash', input: { ids: ['news111'] } }, { text: 'Tap Approve.' }]);
+    ok(JSON.parse(calls[1].messages.at(-1).content[0].content).pending && !gcalls.some((x) => /\/trash$/.test(x.u)), 'bin waits for Approve');
+    r = await run(CHANEL, grp, '@jarvis reply to the school for me', [{ tool: 'gmail_send', input: { reply_to_id: 'school1', body: 'x' } }, { text: 'Not here.' }]);
+    ok(/isn't connected for this person here/.test(calls[1].messages.at(-1).content[0].content), 'group chat: sending refused');
+    // a ✏️ note reaches Jarvis with its context
+    const nact = (await one(`insert into familychat."JarvisAction" ("userId","conversationId",tool,input,status) values ($1,$2,'create_task',$3,'pending') returning id`,
+      [CHANEL, dmC, JSON.stringify({ title: 'Sign trip form', email: { id: 'school1', from: 'Ms Smith', subject: 'Trip on Friday' } })])).id;
+    await c.query(`select set_config('request.jwt.claim.sub',$1,true), set_config('request.jwt.claims',$2,true)`, [CHANEL, JSON.stringify({ sub: CHANEL, role: 'authenticated' })]);
+    await c.query('set local role authenticated');
+    const nres = (await one(`select public.fc_jarvis_note($1,$2) r`, [nact, 'reply that she will go'])).r;
+    await c.query('reset role');
+    script = [{ text: 'On it.' }]; calls = [];
+    await post({ job_id: Number(nres.job) });
+    const ntext = JSON.stringify(calls[0]?.messages[0]?.content ?? '');
+    ok(/gmail id school1/.test(ntext) && /From the app, not typed by them/.test(ntext), '✏️ note: Jarvis is told which email it is about', ntext.slice(-300));
+  } finally { globalThis.fetch = realFetch; }
+
   console.log('Failures');
   const quietErr = console.error; console.error = () => {};
   r = await run(MORNE, dmM, 'hi', [{ throw: 'overloaded' }]);

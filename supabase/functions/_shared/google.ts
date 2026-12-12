@@ -3,8 +3,11 @@
 // so the database alone can't use it. (Changing the client secret means everyone reconnects once.)
 
 export const SCOPE_GMAIL = "https://www.googleapis.com/auth/gmail.readonly";
+export const SCOPE_GMAIL_MODIFY = "https://www.googleapis.com/auth/gmail.modify";   // reply, send, drafts, labels, archive, bin (never permanent delete)
 export const SCOPE_CAL = "https://www.googleapis.com/auth/calendar.events";
-export const SCOPES = ["openid", "email", SCOPE_GMAIL, SCOPE_CAL];
+export const SCOPES = ["openid", "email", SCOPE_GMAIL, SCOPE_GMAIL_MODIFY, SCOPE_CAL];
+export const canReadMail = (scopes: string[] = []) => scopes.includes(SCOPE_GMAIL) || scopes.includes(SCOPE_GMAIL_MODIFY);
+export const canActMail = (scopes: string[] = []) => scopes.includes(SCOPE_GMAIL_MODIFY);
 
 const env = (k: string) => Deno.env.get(k) ?? "";
 export const clientId = () => env("GOOGLE_CLIENT_ID");
@@ -154,4 +157,90 @@ export function freeSlots(busy: { start: Date; end: Date }[], from: Date, to: Da
     }
   }
   return out.slice(0, 15);
+}
+
+// ---------- Gmail: acting (needs gmail.modify) ----------
+const oneLine = (s: unknown, max: number) => String(s ?? "").replace(/[\r\n]+/g, " ").trim().slice(0, max);
+const utf8b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
+const encHeader = (s: string) => (/^[\x20-\x7e]*$/.test(s) ? s : `=?UTF-8?B?${utf8b64(s)}?=`);
+// "a@b.com, Name <c@d.com>" → checked list of addresses (no header tricks, at most 10)
+export function addressList(v: unknown): string[] {
+  const parts = (Array.isArray(v) ? v : String(v ?? "").split(/[,;]/)).map((x) => oneLine(x, 200)).filter(Boolean);
+  for (const p of parts) if (!/^[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+$/.test(p) && !/^[^<>]{0,100}<[^<>@\s]+@[^<>@\s]+\.[^<>@\s]+>$/.test(p)) throw new Error(`"${p}" isn't an email address`);
+  if (parts.length > 10) throw new Error("At most 10 addresses");
+  return parts;
+}
+// a plain-text email (RFC 2822), base64url for the Gmail API. Pure: tested in test-google-helpers.
+export function buildMime(m: { to: string[]; cc?: string[]; subject: string; body: string; inReplyTo?: string; references?: string }): string {
+  const lines = [`To: ${m.to.join(", ")}`, ...(m.cc?.length ? [`Cc: ${m.cc.join(", ")}`] : []), `Subject: ${encHeader(oneLine(m.subject, 250))}`,
+    ...(m.inReplyTo ? [`In-Reply-To: ${oneLine(m.inReplyTo, 500)}`, `References: ${oneLine(m.references || m.inReplyTo, 2000)}`] : []),
+    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
+    (utf8b64(String(m.body ?? "").replace(/\r?\n/g, "\r\n")).match(/.{1,76}/g) ?? []).join("\r\n")];
+  return utf8b64(lines.join("\r\n")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+// what a reply to this email needs: who to, "Re:" subject, thread and the headers that keep it in the conversation
+export async function replyInfo(token: string, id: string) {
+  const m = await gget(token, `${GM}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=Reply-To&metadataHeaders=Subject&metadataHeaders=Message-ID&metadataHeaders=References`);
+  const subj = header(m, "Subject");
+  return { threadId: m.threadId as string, to: header(m, "Reply-To") || header(m, "From"), subject: /^re:/i.test(subj) ? subj : `Re: ${subj}`,
+    messageId: header(m, "Message-ID"), references: [header(m, "References"), header(m, "Message-ID")].filter(Boolean).join(" ") };
+}
+// input: {to, cc, subject, body, reply_to_id} (to/subject filled from the email when replying)
+export async function composeMail(token: string, input: any) {
+  const body = String(input.body ?? "").trim();
+  if (!body) throw new Error("The email needs some text");
+  if (body.length > 20000) throw new Error("That email is too long");
+  const r = input.reply_to_id ? await replyInfo(token, String(input.reply_to_id)) : null;
+  const to = addressList(input.to || r?.to);
+  if (!to.length) throw new Error("Who is it to?");
+  const cc = addressList(input.cc);
+  const subject = oneLine(input.subject || r?.subject || "", 250);
+  return { to, cc, subject, body, threadId: r?.threadId, raw: buildMime({ to, cc, subject, body, inReplyTo: r?.messageId, references: r?.references }) };
+}
+export async function gmailSend(token: string, input: any) {
+  const m = await composeMail(token, input);
+  const j = await gget(token, `${GM}/messages/send`, { method: "POST", body: JSON.stringify({ raw: m.raw, ...(m.threadId ? { threadId: m.threadId } : {}) }) });
+  return { id: j.id, to: m.to, subject: m.subject };
+}
+export async function gmailDraft(token: string, input: any) {
+  const m = await composeMail(token, input);
+  const j = await gget(token, `${GM}/drafts`, { method: "POST", body: JSON.stringify({ message: { raw: m.raw, ...(m.threadId ? { threadId: m.threadId } : {}) } }) });
+  return { draftId: j.id, to: m.to, subject: m.subject, open: "https://mail.google.com/mail/#drafts" };
+}
+const ids = (v: unknown) => {
+  const a = (Array.isArray(v) ? v : [v]).map((x) => String(x ?? "").trim()).filter((x) => /^[0-9a-zA-Z_-]{6,64}$/.test(x));
+  if (!a.length) throw new Error("Which emails? Give their ids from gmail_search");
+  if (a.length > 50) throw new Error("At most 50 emails at a time");
+  return [...new Set(a)];
+};
+async function labelId(token: string, name: string, create: boolean): Promise<string> {
+  const n = oneLine(name, 100);
+  if (!n) throw new Error("Which label?");
+  const j = await gget(token, `${GM}/labels`);
+  const hit = (j.labels ?? []).find((l: any) => l.name.toLowerCase() === n.toLowerCase());
+  if (hit) return hit.id;
+  if (!create) throw new Error(`There's no label called "${n}"`);
+  return (await gget(token, `${GM}/labels`, { method: "POST", body: JSON.stringify({ name: n, labelListVisibility: "labelShow", messageListVisibility: "show" }) })).id;
+}
+// reversible clean-ups only (archive, read/unread, star, labels, back to inbox)
+export async function gmailTidy(token: string, input: any) {
+  const list = ids(input.ids);
+  const act = String(input.action ?? "");
+  const map: Record<string, [string[], string[]]> = {
+    archive: [[], ["INBOX"]], mark_read: [[], ["UNREAD"]], mark_unread: [["UNREAD"], []], star: [["STARRED"], []],
+    unstar: [[], ["STARRED"]], move_to_inbox: [["INBOX"], []],
+  };
+  let add: string[], remove: string[];
+  if (map[act]) [add, remove] = map[act];
+  else if (act === "add_label") [add, remove] = [[await labelId(token, input.label, true)], []];
+  else if (act === "remove_label") [add, remove] = [[], [await labelId(token, input.label, false)]];
+  else throw new Error("action must be archive, mark_read, mark_unread, star, unstar, move_to_inbox, add_label or remove_label");
+  await gget(token, `${GM}/messages/batchModify`, { method: "POST", body: JSON.stringify({ ids: list, addLabelIds: add, removeLabelIds: remove }) });
+  return { done: act, count: list.length };
+}
+// Bin (Gmail empties it after 30 days; never a permanent delete)
+export async function gmailTrash(token: string, input: any) {
+  const list = ids(input.ids);
+  for (const id of list) await gget(token, `${GM}/messages/${encodeURIComponent(id)}/trash`, { method: "POST" });
+  return { binned: list.length };
 }

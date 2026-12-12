@@ -116,9 +116,12 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const n = await rpc('google_mail_suggest($1,$2,$3,$4,$5,$6,$7)', [MORNE, ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'], JSON.stringify(items), 'claude-haiku-5-5', 1200, 90, 165]);
     ok(n === 3, 'at most 4 looked at, empty title dropped → 3 sent, even after 5 alerts today', n);
     const sent = await since(t0);
-    ok(sent[0] === '📧 From your email\n• Pay Hydro One bill ($142) · Sun 20 Dec\n• Hydro One: Your bill is ready\n\nApprove adds it to your tasks. ' + sent[0].slice(sent[0].indexOf('[[')), 'bill: brief style with date', sent[0]);
-    ok(/• Dentist for Kaylee · Fri 18 Dec 09:30\n/.test(sent[1] || ''), 'appointment shows local time', sent[1]);
-    ok(/• Bad date\n/.test(sent[2] || ''), 'unreadable date → no date, no crash', sent[2]);
+    const digest = sent[0] || '';
+    ok(sent.length === 1 && digest.startsWith('📧 3 things from your email\n\n1. Pay Hydro One bill ($142) · Sun 20 Dec\n    Hydro One: Your bill is ready [[jarvis-action:'), 'one message for all of them, numbered, bill with its date', digest);
+    ok((digest.match(/\[\[jarvis-action:[0-9a-f-]{36}\]\]/g) || []).length === 3, 'each suggestion has its own Approve button');
+    ok(/\n\n2\. Dentist for Kaylee · Fri 18 Dec 09:30\n/.test(digest), 'appointment shows local time', digest);
+    ok(/\n\n3\. Bad date\n/.test(digest), 'unreadable date → no date, no crash');
+    ok(/Tap ✏️ to tell me anything else/.test(digest), 'says how to add a note');
     await sys();
     const acts = await q(`select id, tool, input, "expiresAt" > now() + interval '11 hours' long from familychat."JarvisAction" where "userId"=$1 and status='pending' and tool='create_task' order by "createdAt"`, [MORNE]);
     const hydro = acts.find((a) => a.input.title.startsWith('Pay Hydro'));
@@ -137,6 +140,69 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await sys();
     const task = await one(`select title, "dueAt" from familychat."Task" where title = 'Pay Hydro One bill ($142)' and "createdBy" = $1`, [MORNE]);
     ok(d.status === 'done' && task && conf[0] === '✅ Added to your tasks\n• Pay Hydro One bill ($142)', 'Approve → task added', JSON.stringify(d) + ' ' + conf[0]);
+
+    console.log('✏️ notes');
+    const dentA = acts.find((x) => x.input.title.startsWith('Dentist'));
+    ok(dentA.input.email && dentA.input.email.id === 'm2' && dentA.input.email.from === 'Smile Dental', 'suggestion remembers which email it came from');
+    t0 = await clock();
+    await as(MORNE);
+    const nr = await rpc('fc_jarvis_note($1,$2)', [dentA.id, 'reply saying 9:30 works']);
+    await sys();
+    const nm = await one(`select "senderId", content from familychat."Message" where id=$1`, [nr.message]);
+    ok(nm && nm.senderId === MORNE && nm.content === '✏️ Dentist for Kaylee\nreply saying 9:30 works', 'the note appears in the chat as their own message', JSON.stringify(nm));
+    const nj = await one(`select kind, prompt from familychat."JarvisJob" where id=$1`, [nr.job]);
+    ok(nj && nj.kind === 'dm' && /gmail id m2/.test(nj.prompt) && /Smile Dental/.test(nj.prompt), 'Jarvis is told which email it is about', JSON.stringify(nj));
+    ok((await one(`select status from familychat."JarvisAction" where id=$1`, [dentA.id])).status === 'pending', 'the task suggestion still waits for Approve');
+    await as(CHANEL);
+    ok(/not found/.test((await tryErr(() => rpc('fc_jarvis_note($1,$2)', [dentA.id, 'hi']))).e || ''), "Chanel can't add notes to Morne's suggestions");
+    await as(MORNE);
+    ok(/Write a note/.test((await tryErr(() => rpc('fc_jarvis_note($1,$2)', [dentA.id, '  ']))).e || ''), 'empty note refused');
+    await sys();
+    const ev0 = (await one(`insert into familychat."JarvisAction" ("userId","conversationId",tool,input,status) values ($1,$2,'create_event',$3,'pending') returning id`,
+      [MORNE, await dm(), JSON.stringify({ title: 'Swim', starts_at: '2026-12-14T10:00:00-05:00' })])).id;
+    await as(MORNE);
+    const nr2 = await rpc('fc_jarvis_note($1,$2)', [ev0, 'make it 11']);
+    await sys();
+    ok((await one(`select status from familychat."JarvisAction" where id=$1`, [ev0])).status === 'cancelled' && /make a new one/.test((await one(`select prompt from familychat."JarvisJob" where id=$1`, [nr2.job])).prompt), 'a note on any other request replaces it');
+
+    console.log('Gmail: send, bin, drafts');
+    await sys();
+    const MOD = 'https://www.googleapis.com/auth/gmail.modify';
+    const conv2 = await dm();
+    const mkSend = async () => (await one(`insert into familychat."JarvisAction" ("userId","conversationId",tool,input,status) values ($1,$2,'gmail_send',$3,'pending') returning id`,
+      [MORNE, conv2, JSON.stringify({ to: 'school@example.com', subject: 'Re: Trip', body: 'Kaylee will be there.' })])).id;
+    let s1 = await mkSend();
+    await as(MORNE);
+    let rs = await rpc('fc_jarvis_decide($1,$2)', [s1, true]);
+    ok(rs.status === 'failed', 'read-only Gmail: sending refused even after Approve', JSON.stringify(rs));
+    await as(MORNE);
+    ok((await rpc('fc_google_status()')).canAct === false, 'status: replies not allowed yet');
+    await sys(); await c.query(`update familychat."GoogleAccount" set scopes = scopes || $2::text[] where "userId"=$1`, [MORNE, [MOD]]);
+    await as(MORNE);
+    ok((await rpc('fc_google_status()')).canAct === true, 'status: replies allowed after reconnecting with gmail.modify');
+    await sys();
+    s1 = await mkSend(); const s2 = await mkSend();
+    await asRole('service_role');
+    ok(await rpc('google_supersede($1)', [s2]) === 1, 'a newer draft replaces the older one');
+    await as(MORNE);
+    ok((await rpc('fc_jarvis_decide($1,$2)', [s1, true])).status === 'cancelled', 'the replaced draft can no longer be sent');
+    let qb = await queued('/exec'); t0 = await clock();
+    await as(MORNE);
+    rs = await rpc('fc_jarvis_decide($1,$2)', [s2, true]);
+    ok(rs.status === 'done' && (await since(t0))[0] === '📤 Sending your email…' && (await queued('/exec')) === qb + 1, 'Approve hands the email to the google function', JSON.stringify(rs));
+    await sys();
+    const tr = (await one(`insert into familychat."JarvisAction" ("userId","conversationId",tool,input,status) values ($1,$2,'gmail_trash',$3,'pending') returning id`,
+      [MORNE, conv2, JSON.stringify({ ids: ['aaaaaa1', 'bbbbbb2'] })])).id;
+    qb = await queued('/exec'); t0 = await clock();
+    await as(MORNE);
+    rs = await rpc('fc_jarvis_decide($1,$2)', [tr, true]);
+    ok(rs.status === 'done' && (await since(t0))[0] === '🗑️ Moving 2 emails to the Bin…' && (await queued('/exec')) === qb + 1, 'binning also waits for Approve, then goes to the function');
+    await as(CHANEL);
+    ok(/permission denied/.test((await tryErr(() => rpc('google_supersede($1)', [s2]))).e || ''), 'app users cannot call google_supersede');
+    await sys();
+    const perms = await q(`select tool, "requiresConfirm" c from familychat."JarvisPermission" where tool like 'gmail_%' order by tool`);
+    ok(JSON.stringify(perms) === JSON.stringify([{ tool: 'gmail_draft', c: false }, { tool: 'gmail_read', c: false }, { tool: 'gmail_search', c: false }, { tool: 'gmail_send', c: true }, { tool: 'gmail_tidy', c: false }, { tool: 'gmail_trash', c: true }]), 'send and bin need Approve; drafts and tidying do not', JSON.stringify(perms));
+    await sys(); await c.query(`update familychat."GoogleAccount" set scopes = array_remove(scopes, $2) where "userId"=$1`, [MORNE, MOD]);
 
     console.log('Google Calendar through Approve');
     await sys();

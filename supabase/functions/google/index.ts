@@ -2,12 +2,12 @@
 //   GET  /google/start?state=…     browser: sends the person to Google's consent screen (state from fc_google_connect_start)
 //   GET  /google/callback          browser: Google sends them back here; we save their encrypted access
 //   POST /google/scan              database cron (x-jarvis-secret): check due people's new mail, suggest tasks
-//   POST /google/exec              database, after Approve (x-jarvis-secret): write an event in their Google Calendar
+//   POST /google/exec              database, after Approve (x-jarvis-secret): calendar event, send an email, or move mail to the Bin
 //   POST /google/revoke            database, on disconnect (x-jarvis-secret): cancel the access at Google
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ANTHROPIC_API_KEY, JARVIS_WEBHOOK_SECRET (+ SUPABASE_* automatic).
 import Anthropic from "npm:@anthropic-ai/sdk@0.71.0";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { SCOPES, SCOPE_GMAIL, accessToken, calCreate, clientId, configured, dec, enc, fmtLocal, gmailList, gmailMeta, GoogleExpired, redirectUri } from "../_shared/google.ts";
+import { SCOPES, SCOPE_GMAIL_MODIFY, accessToken, calCreate, canReadMail, clientId, configured, dec, enc, fmtLocal, gmailList, gmailMeta, gmailSend, gmailTrash, GoogleExpired, redirectUri } from "../_shared/google.ts";
 
 const FAST = "claude-haiku-5-5";
 const PRICE_IN = 0.10, PRICE_OUT = 0.50;   // USD per million tokens (same as the jarvis function)
@@ -23,25 +23,29 @@ const HOME = `FamilyChat
 A private chat and planning app for one family: messages, shared calendar, tasks, meal plan and cookbook,
 with an assistant called Jarvis. It is not offered to the public; only invited family members can sign in.
 
-Connecting a Google account is optional. It lets Jarvis read your Gmail (read-only) to suggest tasks,
-and read and add events in your Google Calendar when you approve them.
+Connecting a Google account is optional. It lets Jarvis read your Gmail to suggest tasks, write replies that are
+sent only when you approve them, save drafts and tidy your inbox when you ask, and read and add events in your
+Google Calendar when you approve them.
 
 Privacy policy: ${Deno.env.get("SUPABASE_URL")}/functions/v1/google/privacy`;
 const PRIVACY = `FamilyChat — Privacy policy (Google data)
-Last updated: 11 December 2026
+Last updated: 12 December 2026
 
 FamilyChat is a private family app. This policy covers the Google data it uses when a family member
 chooses to connect their own Google account.
 
 What we access
-- Gmail (read-only, scope gmail.readonly): sender, subject, date and a short preview of new inbox mail,
-  and the full text of a message only when you ask Jarvis about it.
+- Gmail (scopes gmail.readonly and, if you allow it, gmail.modify): sender, subject, date and a short preview of
+  new inbox mail, and the full text of a message only when you ask Jarvis about it. With gmail.modify, Jarvis can
+  also send an email or reply (only after you tap Approve on the exact text), save drafts, archive, label, star or
+  mark mail read when you ask, and move mail to the Bin (only after you tap Approve). It never deletes mail permanently.
 - Google Calendar events (scope calendar.events): to read your events, find free time, and add events.
 - Your email address, to show which account is connected.
 
 How we use it
 - Only to help you: suggest tasks from your mail (you approve each one), answer your questions about your
-  mail and calendar, and add calendar events you approve. Nothing is sent, deleted or changed in Gmail.
+  mail and calendar, add calendar events you approve, and send, draft or tidy email when you ask (sending and
+  binning only after you approve each one).
 - Mail previews are sent to Anthropic's Claude AI to decide which emails need action. Anthropic does not
   use this data to train its models. No other third party receives your Google data.
 - Your Google data is never sold, never used for advertising, and never shown to other family members.
@@ -88,7 +92,7 @@ async function callback(url: URL) {
   const scopes = String(tok.scope ?? "").split(" ").filter(Boolean);
   const { error } = await db.rpc("google_oauth_save", { p_state: state, p_email: email || "your Google account", p_token_enc: await enc(tok.refresh_token), p_scopes: scopes });
   if (error) return text(`That didn't work: ${error.message}`, 400);
-  const missing = [scopes.includes(SCOPE_GMAIL) ? "" : "Gmail", scopes.some((s) => s.endsWith("/calendar.events")) ? "" : "Calendar"].filter(Boolean);
+  const missing = [canReadMail(scopes) ? "" : "Gmail", scopes.includes(SCOPE_GMAIL_MODIFY) ? "" : "Gmail replies and tidying", scopes.some((s) => s.endsWith("/calendar.events")) ? "" : "Calendar"].filter(Boolean);
   return text(`✅ Google connected${email ? ` (${email})` : ""}.\n\n${missing.length ? `You didn't tick ${missing.join(" and ")}, so Jarvis can't use ${missing.length > 1 ? "them" : "it"}. Connect again to change that.\n\n` : ""}You can close this page and go back to FamilyChat. Jarvis has sent you a message.`);
 }
 
@@ -105,7 +109,7 @@ const SUGGEST_TOOL = {
 
 async function scanUser(userId: string) {
   const { data: acct } = await db.rpc("google_account", { p_user: userId });
-  if (!acct || acct.status !== "ok" || !acct.gmailScan || !(acct.scopes ?? []).includes(SCOPE_GMAIL)) return;
+  if (!acct || acct.status !== "ok" || !acct.gmailScan || !canReadMail(acct.scopes ?? [])) return;
   if (acct.overBudget) return;
   const token = await accessToken(db, userId, acct);
   const list = await gmailList(token, "in:inbox newer_than:2d -category:promotions -category:social -in:chats", 30);
@@ -137,12 +141,21 @@ async function scan() {
 
 async function exec(body: any) {
   const { user, conv, tool, input } = body ?? {};
-  if (tool !== "google_create_event" || typeof user !== "string") return;
+  if (!["google_create_event", "gmail_send", "gmail_trash"].includes(tool) || typeof user !== "string") return;
   const { data: acct } = await db.rpc("google_account", { p_user: user });
   let msg: string;
   try {
-    const ev = await calCreate(await accessToken(db, user, acct), input ?? {}, acct?.timeZone ?? "America/Toronto");
-    msg = `✅ In your Google Calendar\n• ${ev.title} · ${ev.when}`;
+    const token = await accessToken(db, user, acct);
+    if (tool === "gmail_send") {
+      const r = await gmailSend(token, input ?? {});
+      msg = `✅ Sent\n• to ${r.to.join(", ")}${r.subject ? `\n• ${r.subject}` : ""}`;
+    } else if (tool === "gmail_trash") {
+      const r = await gmailTrash(token, input ?? {});
+      msg = `🗑️ Moved ${r.binned} email${r.binned === 1 ? "" : "s"} to the Bin (Gmail keeps them there for 30 days)`;
+    } else {
+      const ev = await calCreate(token, input ?? {}, acct?.timeZone ?? "America/Toronto");
+      msg = `✅ In your Google Calendar\n• ${ev.title} · ${ev.when}`;
+    }
   } catch (e) {
     msg = e instanceof GoogleExpired ? "That didn't work: your Google account needs reconnecting (Settings → Jarvis → Google)." : `That didn't work: ${String((e as Error).message ?? e).slice(0, 200)}`;
   }

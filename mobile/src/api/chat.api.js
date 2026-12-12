@@ -293,13 +293,24 @@ export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
 export const jarvisUsage = async () => rpc('fc_jarvis_usage');
+// ✏️ on a suggestion: tell Jarvis what else to do (goes into the Jarvis chat as your own message)
+export const jarvisNote = async (actionId, note) => rpc('fc_jarvis_note', { p_action_id: actionId, p_note: note });
 // Jarvis puts [[jarvis-action:ID]] at the end of a reply that needs Approve. Split it out for display.
 export const splitJarvisMarkers = (text) => {
   const actions = [], photos = [];
   const clean = String(text || '')
     .replace(/\[\[jarvis-action:([0-9a-f-]{36})\]\]/gi, (_, id) => { actions.push(id); return ''; })
     .replace(/\[\[jarvis-photo:([0-9a-f-]{36})\]\]/gi, (_, id) => { photos.push(id); return ''; }).trim();
-  return { clean, actions, photos };
+  // a list with several Approve buttons (the email digest): keep each button under its own item
+  const segments = [];
+  if (actions.length > 1) {
+    String(text || '').replace(/\[\[jarvis-photo:[0-9a-f-]{36}\]\]/gi, '').split(/(\[\[jarvis-action:[0-9a-f-]{36}\]\])/i).forEach((p) => {
+      const m = p.match(/^\[\[jarvis-action:([0-9a-f-]{36})\]\]$/i);
+      if (m) segments.push({ action: m[1] });
+      else if (p.trim()) segments.push({ text: p.replace(/^\s*\n/, '').replace(/\s+$/, '') });
+    });
+  }
+  return { clean, actions, photos, segments };
 };
 // a camera picture attached to a home alert (adults only, kept 30 days)
 export const homeAlertPhoto = async (id) => {

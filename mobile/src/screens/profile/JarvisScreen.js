@@ -15,7 +15,8 @@ const TOOL_NAMES = {
   web_search: 'Search the web', list_tasks: 'Read your tasks', create_task: 'Add tasks', list_events: 'Read the calendar',
   create_event: 'Add calendar events (asks first)', money_summary: 'Budget summary', run_n8n_workflow: 'Run automations (asks first)',
   home_status: 'Home security', gmail_search: 'Read your Gmail (once connected)', find_free_time: 'Find free time in your Google Calendar',
-  google_create_event: 'Add Google Calendar events (asks first)',
+  google_create_event: 'Add Google Calendar events (asks first)', gmail_send: 'Send email and replies (asks first)',
+  gmail_draft: 'Save Gmail drafts', gmail_tidy: 'Archive, label and star mail', gmail_trash: 'Move mail to the Bin (asks first)',
 };
 const LEVEL = { owner: 'Owner', adult: 'Adult', child: 'Child' };
 const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -66,7 +67,7 @@ export default function JarvisScreen({ navigation }) {
     setGBusy(false);
   };
   const askConnect = () => Alert.alert('Connect Google',
-    'Google will show a warning that FamilyChat isn’t verified (it’s our private family app). Tap Advanced → Go to FamilyChat, then tick Gmail and Calendar.\n\nJarvis can only READ your mail (never send or delete) and add calendar events you approve. Nobody else in the family can see your mail.',
+    'Google will show a warning that FamilyChat isn’t verified (it’s our private family app). Tap Advanced → Go to FamilyChat, then tick every box.\n\nJarvis reads your mail to suggest tasks, writes replies and drafts, and tidies your inbox when you ask. Nothing is sent or binned until you tap Approve on it, and he never deletes mail for good. Nobody else in the family can see your mail.',
     [{ text: 'Cancel' }, { text: 'Continue', onPress: connectGoogle }]);
   const disconnectGoogle = () => Alert.alert('Disconnect Google?', 'Jarvis stops reading your mail and calendar, and Google is told to cancel his access.', [{ text: 'Cancel' }, {
     text: 'Disconnect', style: 'destructive', onPress: async () => { try { setG(await googleDisconnect()); } catch (e) { Alert.alert('Google', e.message || 'Try again.'); } },
@@ -191,16 +192,16 @@ export default function JarvisScreen({ navigation }) {
               <View style={{ flex: 1, marginLeft: 8 }}>
                 <Text style={s.label}>{g.email}</Text>
                 <Text style={[s.sub, g.needsReconnect && { color: colors.warning || '#d98200' }]}>
-                  {g.needsReconnect ? 'Google stopped letting Jarvis in. Reconnect to fix it.' : [g.gmail && 'Gmail (read-only)', g.calendar && 'Calendar'].filter(Boolean).join(' · ') || 'Nothing allowed'}
+                  {g.needsReconnect ? 'Google stopped letting Jarvis in. Reconnect to fix it.' : [g.gmail && (g.canAct ? 'Gmail (read, reply, tidy)' : 'Gmail (read-only)'), g.calendar && 'Calendar'].filter(Boolean).join(' · ') || 'Nothing allowed'}
                 </Text>
               </View>
-              {(g.needsReconnect || !g.gmail || !g.calendar) && (
+              {(g.needsReconnect || !g.gmail || !g.calendar || !g.canAct) && (
                 <TouchableOpacity style={s.smallBtn} onPress={askConnect} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Reconnect Google">
-                  <Text style={s.primaryText}>Reconnect</Text>
+                  <Text style={s.primaryText}>{!g.needsReconnect && g.gmail && !g.canAct ? 'Allow replies' : 'Reconnect'}</Text>
                 </TouchableOpacity>
               )}
             </View>
-            {g.gmail && <Row label="Check my mail for things to do" sub={`At 8:00, 12:00 and 17:00 Jarvis suggests up to 4 tasks from new mail; you tap Approve. About 1¢ a day.${g.lastScanAt ? ` Last check: ${fmtWhen(g.lastScanAt)}.` : ''}`}
+            {g.gmail && <Row label="Check my mail for things to do" sub={`At 8:00, 12:00 and 17:00 Jarvis sends one list of up to 4 things to do from new mail; Approve each, or tap ✏️ to tell him what else to do. About 1¢ a day.${g.lastScanAt ? ` Last check: ${fmtWhen(g.lastScanAt)}.` : ''}`}
               value={g.gmailScan} onChange={setScan} />}
             <TouchableOpacity style={s.row} onPress={disconnectGoogle} accessibilityRole="button">
               <Text style={[s.label, { color: colors.error }]}>Disconnect Google</Text>

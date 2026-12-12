@@ -259,7 +259,16 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
               {message.type === 'TEXT' && message.format === 'html' && (
                 <RichText html={message.content} style={s.text} linkColor={colors.primary} codeBg={`${colors.border}`} />
               )}
-              {message.type === 'TEXT' && message.format !== 'html' && (
+              {message.type === 'TEXT' && message.format !== 'html' && jarvisParts?.segments.length > 0 && (
+                // the email digest: each item with its own Approve / ✏️ right under it
+                <>
+                  {jarvisParts.segments.map((seg, i) => (seg.action
+                    ? <JarvisApproval key={seg.action} actionId={seg.action} canNote />
+                    : <Text key={'t' + i} style={[s.text, i > 0 && { marginTop: 10 }]}>{seg.text}</Text>))}
+                  {jarvisParts.photos.map((id) => <JarvisPhoto key={id} photoId={id} />)}
+                </>
+              )}
+              {message.type === 'TEXT' && message.format !== 'html' && !(jarvisParts?.segments.length > 0) && (
                 <>
                   <Text style={s.text}>
                     {linkUrl ? (
@@ -285,7 +294,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                   </Text>
                   {linkUrl && <LinkPreviewCard url={linkUrl} />}
                   {jarvisParts?.photos.map((id) => <JarvisPhoto key={id} photoId={id} />)}
-                  {jarvisParts?.actions.map((id) => <JarvisApproval key={id} actionId={id} />)}
+                  {jarvisParts?.actions.map((id) => <JarvisApproval key={id} actionId={id} canNote />)}
                 </>
               )}
               {message.type === 'IMAGE' && album && album.length > 1 && (
