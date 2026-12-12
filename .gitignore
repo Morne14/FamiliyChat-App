@@ -23,5 +23,5 @@ run_tests.js
 security_test.js
 setup-supabase.js
 
-# mobile/ is its own git repository
-mobile/
+# the phone app lives in mobile/ (its own history was merged in on 12 Dec 2026)
+mobile/.expo/
