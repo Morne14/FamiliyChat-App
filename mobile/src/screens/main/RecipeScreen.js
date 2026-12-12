@@ -45,6 +45,7 @@ export default function RecipeScreen({ navigation, route }) {
   const [showCard, setShowCard] = useState(false);
   const [sound, setSound] = useState(null);
   const [plan, setPlan] = useState(false);          // "Plan it" day picker
+  const [photoBusy, setPhotoBusy] = useState(false);  // saving a cover picture (hooks must stay above the early return below)
   const pinch = useRef(null);
   const s = styles(colors, scale);
 
@@ -114,7 +115,6 @@ export default function RecipeScreen({ navigation, route }) {
   };
 
   // pick a picture (gallery, so screenshots work too) and save it on the recipe straight away
-  const [photoBusy, setPhotoBusy] = useState(false);
   const pickPhoto = async (fromCamera = false) => {
     const perm = fromCamera ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (!perm.granted) { Alert.alert('Photos', fromCamera ? 'Allow camera access in your phone settings.' : 'Allow photo access in your phone settings.'); return null; }
