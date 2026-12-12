@@ -20,7 +20,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { serif } from '../../theme/fonts';
 import PressScale from '../../components/common/PressScale';
 
-export default function ChatsScreen({ navigation }) {
+// selectedId: the chat open in the right-hand pane on a tablet (highlighted)
+export default function ChatsScreen({ navigation, selectedId }) {
   const { colors } = useTheme();
   const { user } = useAuth();
   const { on, off } = useSocket();
@@ -192,7 +193,7 @@ export default function ChatsScreen({ navigation }) {
             const preview = getMessagePreview(item.lastMessage);
             return (
               <PressScale
-                style={s.item}
+                style={[s.item, item.id === selectedId && { backgroundColor: colors.surface }]}
                 delay={Math.min(index, 8) * 30}
                 onPress={() => navigation.navigate('Chat', { conversationId: item.id, title: name })}
                 onLongPress={() => handleLongPress(item, name)}

@@ -2,8 +2,7 @@ import { logError } from '../../utils/logger';
 import React, { useState } from 'react';
 import {
   View, Text, StyleSheet, TouchableOpacity, TouchableWithoutFeedback,
-  Image, Alert, Modal, TextInput, KeyboardAvoidingView, Platform, Linking,
-} from 'react-native';
+  Image, Alert, Modal, TextInput, KeyboardAvoidingView, Platform, Linking, Dimensions } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { Video, ResizeMode } from 'expo-av';
 import * as MediaLibrary from 'expo-media-library';
@@ -520,6 +519,8 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
 const styles = (c, isOwn) => StyleSheet.create({
   wrapper: {
     maxWidth: '80%',
+    // tablets: long lines are hard to read
+    ...(Dimensions.get('window').width >= 700 ? { maxWidth: Math.min(560, Dimensions.get('window').width * 0.8) } : {}),
     alignSelf: isOwn ? 'flex-end' : 'flex-start',
     backgroundColor: isOwn ? c.bubbleOwn : c.bubbleOther,
     borderRadius: 20,

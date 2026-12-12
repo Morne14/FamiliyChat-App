@@ -10,7 +10,8 @@ import { useAuth } from '../contexts/AuthContext';
 import { sendOptimistic } from '../utils/outbox';
 import { logError } from '../utils/logger';
 
-import ChatsScreen from '../screens/main/ChatsScreen';
+import ChatsSplitScreen from '../screens/main/ChatsSplitScreen';
+import { withMaxWidth } from '../components/layout/Tablet';
 import StatusScreen from '../screens/main/StatusScreen';
 import CallsScreen from '../screens/main/CallsScreen';
 import SettingsScreen from '../screens/profile/SettingsScreen';
@@ -58,6 +59,9 @@ const SHARE_EXT_MIME = {
   mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm',
 };
 
+// tablets: keep screens to a readable width (phones unchanged)
+const W = { PlannerScreen: withMaxWidth(PlannerScreen), CookbookScreen: withMaxWidth(CookbookScreen), MoneyScreen: withMaxWidth(MoneyScreen), HomeScreen: withMaxWidth(HomeScreen), StatusScreen: withMaxWidth(StatusScreen), CallsScreen: withMaxWidth(CallsScreen), SettingsScreen: withMaxWidth(SettingsScreen), RecipeScreen: withMaxWidth(RecipeScreen), RecipeImportScreen: withMaxWidth(RecipeImportScreen), ContactsScreen: withMaxWidth(ContactsScreen), NewGroupScreen: withMaxWidth(NewGroupScreen), GroupInfoScreen: withMaxWidth(GroupInfoScreen), GroupEditScreen: withMaxWidth(GroupEditScreen), AddMembersScreen: withMaxWidth(AddMembersScreen), SearchChatScreen: withMaxWidth(SearchChatScreen), ProfileScreen: withMaxWidth(ProfileScreen), EditProfileScreen: withMaxWidth(EditProfileScreen), ChangePasswordScreen: withMaxWidth(ChangePasswordScreen), DebugLogScreen: withMaxWidth(DebugLogScreen), StarredMessagesScreen: withMaxWidth(StarredMessagesScreen), BotsScreen: withMaxWidth(BotsScreen), JarvisScreen: withMaxWidth(JarvisScreen), CyncTestScreen: withMaxWidth(CyncTestScreen), HomeAutomationScreen: withMaxWidth(HomeAutomationScreen), HomeHistoryScreen: withMaxWidth(HomeHistoryScreen), ArrangeChatsScreen: withMaxWidth(ArrangeChatsScreen), EventEditScreen: withMaxWidth(EventEditScreen), TaskListScreen: withMaxWidth(TaskListScreen), TaskAddScreen: withMaxWidth(TaskAddScreen), AdminScreen: withMaxWidth(AdminScreen), ShareToChatScreen: withMaxWidth(ShareToChatScreen) };
+
 const Tab = createBottomTabNavigator();
 const Stack = createNativeStackNavigator();
 
@@ -91,15 +95,15 @@ function TabNavigator() {
         },
       })}
     >
-      <Tab.Screen name="Chats" component={ChatsScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
-      <Tab.Screen name="Planner" component={PlannerScreen} />
-      <Tab.Screen name="Cookbook" component={CookbookScreen} />
-      <Tab.Screen name="Money" component={MoneyScreen} />
+      <Tab.Screen name="Chats" component={ChatsSplitScreen} options={{ tabBarBadge: totalUnread > 0 ? totalUnread : undefined }} />
+      <Tab.Screen name="Planner" component={W.PlannerScreen} />
+      <Tab.Screen name="Cookbook" component={W.CookbookScreen} />
+      <Tab.Screen name="Money" component={W.MoneyScreen} />
       {/* alarm, cameras, smart home: adults only (the server refuses children too) */}
-      {user && !user.isChild && <Tab.Screen name="Home" component={HomeScreen} />}
-      <Tab.Screen name="Status" component={StatusScreen} />
-      {FEATURES.calls && <Tab.Screen name="Calls" component={CallsScreen} />}
-      <Tab.Screen name="Settings" component={SettingsScreen} />
+      {user && !user.isChild && <Tab.Screen name="Home" component={W.HomeScreen} />}
+      <Tab.Screen name="Status" component={W.StatusScreen} />
+      {FEATURES.calls && <Tab.Screen name="Calls" component={W.CallsScreen} />}
+      <Tab.Screen name="Settings" component={W.SettingsScreen} />
     </Tab.Navigator>
   );
 }
@@ -226,34 +230,34 @@ export default function MainNavigator() {
     <Stack.Navigator screenOptions={{ headerShown: false }}>
       <Stack.Screen name="Tabs" component={TabNavigator} />
       <Stack.Screen name="Chat" component={ChatScreen} options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="Recipe" component={RecipeScreen} options={{ animation: 'slide_from_right' }} />
-      <Stack.Screen name="RecipeImport" component={RecipeImportScreen} />
-      <Stack.Screen name="Contacts" component={ContactsScreen} />
-      <Stack.Screen name="NewGroup" component={NewGroupScreen} />
-      <Stack.Screen name="GroupInfo" component={GroupInfoScreen} />
-      <Stack.Screen name="GroupEdit" component={GroupEditScreen} />
-      <Stack.Screen name="AddMembers" component={AddMembersScreen} />
+      <Stack.Screen name="Recipe" component={W.RecipeScreen} options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="RecipeImport" component={W.RecipeImportScreen} />
+      <Stack.Screen name="Contacts" component={W.ContactsScreen} />
+      <Stack.Screen name="NewGroup" component={W.NewGroupScreen} />
+      <Stack.Screen name="GroupInfo" component={W.GroupInfoScreen} />
+      <Stack.Screen name="GroupEdit" component={W.GroupEditScreen} />
+      <Stack.Screen name="AddMembers" component={W.AddMembersScreen} />
       <Stack.Screen name="MediaGallery" component={MediaGalleryScreen} />
-      <Stack.Screen name="SearchChat" component={SearchChatScreen} />
-      <Stack.Screen name="Profile" component={ProfileScreen} />
-      <Stack.Screen name="EditProfile" component={EditProfileScreen} />
-      <Stack.Screen name="ChangePassword" component={ChangePasswordScreen} />
-      <Stack.Screen name="DebugLog" component={DebugLogScreen} />
+      <Stack.Screen name="SearchChat" component={W.SearchChatScreen} />
+      <Stack.Screen name="Profile" component={W.ProfileScreen} />
+      <Stack.Screen name="EditProfile" component={W.EditProfileScreen} />
+      <Stack.Screen name="ChangePassword" component={W.ChangePasswordScreen} />
+      <Stack.Screen name="DebugLog" component={W.DebugLogScreen} />
       <Stack.Screen name="VoiceCall" component={VoiceCallScreen} options={{ presentation: 'fullScreenModal' }} />
       <Stack.Screen name="VideoCall" component={VideoCallScreen} options={{ presentation: 'fullScreenModal' }} />
       <Stack.Screen name="StatusViewer" component={StatusViewerScreen} options={{ presentation: 'fullScreenModal' }} />
-      <Stack.Screen name="StarredMessages" component={StarredMessagesScreen} />
-      <Stack.Screen name="Bots" component={BotsScreen} />
-      <Stack.Screen name="Jarvis" component={JarvisScreen} />
-      <Stack.Screen name="CyncTest" component={CyncTestScreen} />
-      <Stack.Screen name="HomeAutomation" component={HomeAutomationScreen} />
-      <Stack.Screen name="HomeHistory" component={HomeHistoryScreen} />
-      <Stack.Screen name="ArrangeChats" component={ArrangeChatsScreen} />
-      <Stack.Screen name="EventEdit" component={EventEditScreen} />
-      <Stack.Screen name="TaskList" component={TaskListScreen} />
-      <Stack.Screen name="TaskAdd" component={TaskAddScreen} />
-      <Stack.Screen name="Admin" component={AdminScreen} />
-      <Stack.Screen name="ShareToChat" component={ShareToChatScreen} options={{ presentation: 'modal' }} />
+      <Stack.Screen name="StarredMessages" component={W.StarredMessagesScreen} />
+      <Stack.Screen name="Bots" component={W.BotsScreen} />
+      <Stack.Screen name="Jarvis" component={W.JarvisScreen} />
+      <Stack.Screen name="CyncTest" component={W.CyncTestScreen} />
+      <Stack.Screen name="HomeAutomation" component={W.HomeAutomationScreen} />
+      <Stack.Screen name="HomeHistory" component={W.HomeHistoryScreen} />
+      <Stack.Screen name="ArrangeChats" component={W.ArrangeChatsScreen} />
+      <Stack.Screen name="EventEdit" component={W.EventEditScreen} />
+      <Stack.Screen name="TaskList" component={W.TaskListScreen} />
+      <Stack.Screen name="TaskAdd" component={W.TaskAddScreen} />
+      <Stack.Screen name="Admin" component={W.AdminScreen} />
+      <Stack.Screen name="ShareToChat" component={W.ShareToChatScreen} options={{ presentation: 'modal' }} />
     </Stack.Navigator>
   );
 }

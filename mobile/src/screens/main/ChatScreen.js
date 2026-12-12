@@ -19,7 +19,8 @@ import { ScheduledListSheet, formatWhen } from '../../components/chat/ScheduledM
 import { formatLastSeen, formatDateSeparator, isSameDay, getMessagePreview } from '../../utils/formatters';
 import { FEATURES } from '../../config';
 
-export default function ChatScreen({ navigation, route }) {
+// embedded: shown in the right-hand pane on a tablet (the back arrow closes the pane instead)
+export default function ChatScreen({ navigation, route, embedded, onClose }) {
   const { conversationId, title } = route.params;
   const { colors } = useTheme();
   const { user } = useAuth();
@@ -288,8 +289,8 @@ export default function ChatScreen({ navigation, route }) {
     <SafeAreaView style={s.container}>
       {/* Header */}
       <View style={s.header}>
-        <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()} style={s.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={colors.headerText} />
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel={embedded ? 'Close chat' : 'Go back'} onPress={() => (embedded ? onClose?.() : navigation.goBack())} style={s.backBtn}>
+          <Ionicons name={embedded ? 'close' : 'arrow-back'} size={24} color={colors.headerText} />
         </TouchableOpacity>
         <TouchableOpacity
           style={s.headerInfo}
