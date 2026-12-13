@@ -62,7 +62,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
 
     console.log('Morning brief');
     const brief = (await raw('select familychat.jarvis_brief_text($1) b', [MORNE])).b;
-    ok(/^🍽 Tonight · Test Lasagne \(1 h 15 min\)$/m.test(brief), 'brief shows tonight’s dinner with time', brief);
+    ok(/^🍽 Tonight\n• Test Lasagne · 1 h 15 min$/m.test(brief), 'brief shows tonight’s dinner with time');
 
     console.log('Jarvis tools');
     await c.query('reset role'); await c.query(`select set_config('request.jwt.claim.sub',$1,true)`, [MORNE]);

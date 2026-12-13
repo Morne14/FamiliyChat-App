@@ -103,6 +103,14 @@ export const palettes = {
       icon: '#A9A59D', headerBg: '#0E1015', headerText: '#F4F1EC', tabBar: '#151821', tabBarActive: '#FFB86B', tabBarInactive: '#6D6A64', inputBg: '#1D212C',
       searchBg: '#151821', online: '#7BE0A8', tickRead: '#FFB86B', statusViewed: '#FFB86B' },
   },
+  christmas: {
+    name: 'Christmas (always dark)', swatch: '#C8323C', forceDark: true,
+    light: {},
+    dark: { primary: '#F2C45A', primaryLight: '#F2C45A', accent: '#E0434F', accentLight: '#5A1A22', background: '#0B1712', surface: '#12251D', surfaceAlt: '#1A3328',
+      chatBg: '#08110D', bubbleOwn: '#7A1F2B', bubbleOther: '#17301F', text: '#F8F2E4', textSecondary: '#B9C4B5', textTertiary: '#7C8C7E', border: '#1F3A2B',
+      icon: '#B9C4B5', headerBg: '#0B1712', headerText: '#F8F2E4', tabBar: '#102019', tabBarActive: '#F2C45A', tabBarInactive: '#7C8C7E', inputBg: '#1A3328',
+      searchBg: '#12251D', online: '#7BE0A8', tickRead: '#F2C45A', statusViewed: '#F2C45A', error: '#FF6B6B', warning: '#F2C45A' },
+  },
   violet: {
     name: 'Violet', swatch: '#7C4DFF',
     light: { primary: '#4C2A85', primaryLight: '#7C4DFF', accent: '#7C4DFF', accentLight: '#E3D8F6', chatBg: '#F5F1FB', bubbleOwn: '#E3D8F6',
@@ -121,7 +129,7 @@ export const palettes = {
   },
 };
 
-export const paletteOrder = ['nocturne', 'classic', 'ocean', 'sunset', 'midnight', 'violet', 'slate'];
+export const paletteOrder = ['christmas', 'nocturne', 'classic', 'ocean', 'sunset', 'midnight', 'violet', 'slate'];
 
 export const buildColors = (paletteId, isDark) => {
   const base = isDark ? colors.dark : colors.light;

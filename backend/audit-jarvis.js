@@ -85,6 +85,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok((await jobsFor(await send(MORNE, grp, '@jarvisbot hi'))).length === 0, '@jarvisbot: ignored');
     const men = await jobsFor(await send(MORNE, grp, 'hey @Jarvis what time is it'));
     ok(men.length === 1 && men[0].kind === 'mention', '@Jarvis mention: answered');
+    await svc(); await one(`update familychat."JarvisSettings" set enabled=true where "userId"=$1`, [KAYLEE]); // test must not depend on her real setting (rolled back)
     const dm = await jobsFor(await send(KAYLEE, dmK, 'hi'));
     ok(dm.length === 1 && dm[0].kind === 'dm', 'DM to Jarvis: answered');
     ok(dm[0].status === 'off', 'with no AI key yet the job is marked off (not left hanging)');

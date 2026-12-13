@@ -28,7 +28,7 @@ export const finRemoveMember = (budget, userId) => rpc('fc_fin_remove_member', {
 export const finMonth = (budget, year, month) => rpc('fc_fin_month', { p_budget: budget, p_year: year, p_month: month });
 export const finSaveCategory = (budget, c) => rpc('fc_fin_save_category', {
   p_budget: budget, p_id: c.id || null, p_name: c.name, p_emoji: c.emoji || null, p_kind: c.kind || 'EXPENSE',
-  p_limit_cents: c.limitCents ?? null, p_archived: !!c.archived,
+  p_limit_cents: c.limitCents ?? null, p_archived: !!c.archived, p_group: c.group || null,
 });
 export const finSaveTxn = (budget, t) => rpc('fc_fin_save_txn', {
   p_budget: budget, p_id: t.id || null, p_category: t.categoryId || null, p_kind: t.kind, p_amount_cents: t.amountCents,

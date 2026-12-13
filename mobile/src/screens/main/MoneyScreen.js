@@ -16,12 +16,13 @@ import { searchUsers } from '../../api/user.api';
 import { finExtras, finTrend } from '../../api/finance.api';
 import { InsightCards, TrendChart, Breakdown, BillsSection, GoalsSection, computeInsights } from '../../components/money/DashboardExtras';
 import ImportSheet from '../../components/money/ImportSheet';
+import { BudgetTab, CategorySheet, ActivityTab, AddSheet } from '../../components/money/BudgetParts';
 import { logError } from '../../utils/logger';
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const GREEN = '#7BE0A8';
-const TABS = [['overview', 'Overview'], ['spending', 'Spending'], ['plan', 'Bills & goals'], ['activity', 'Activity']];
+const TABS = [['overview', 'Overview'], ['budget', 'Budget'], ['activity', 'Activity'], ['plan', 'Bills & goals']];
 
 export default function MoneyScreen() {
   const { colors } = useTheme();
@@ -41,7 +42,7 @@ export default function MoneyScreen() {
   const [showSettings, setShowSettings] = useState(false);
   const [newName, setNewName] = useState('');
   const [tab, setTab] = useState('overview');
-  const [showEmpty, setShowEmpty] = useState(false);
+  const [editCat, setEditCat] = useState(null);     // null | { cat?: category } (cat missing = new)
 
   const budget = useMemo(() => (budgets || []).find((b) => b.id === budgetId) || (budgets || [])[0] || null, [budgets, budgetId]);
   const cur = budget?.currency || 'CAD';
@@ -102,18 +103,12 @@ export default function MoneyScreen() {
   }
 
   const expenseCats = data.categories.filter((c) => c.kind === 'EXPENSE' && !c.archived);
-  const incomeCats = data.categories.filter((c) => c.kind === 'INCOME' && !c.archived);
-  const sorted = [...expenseCats].sort((a, b) => (b.spentCents - a.spentCents) || a.name.localeCompare(b.name));
-  const emptyCats = sorted.filter((c) => !c.spentCents && !c.limitCents);
-  const shownCats = showEmpty ? sorted : sorted.filter((c) => c.spentCents || c.limitCents);
   const budgeted = expenseCats.reduce((a, c) => a + (c.limitCents || 0), 0);
+  const hasPlan = budgeted > 0;
   const noIncome = data.incomeCents === 0;
-  const left = noIncome ? data.expenseCents : data.incomeCents - data.expenseCents;
+  const left = hasPlan ? budgeted - data.expenseCents : noIncome ? data.expenseCents : data.incomeCents - data.expenseCents;
   const catById = Object.fromEntries(data.categories.map((c) => [c.id, c]));
-  const daysInMonth = new Date(ym.y, ym.m, 0).getDate();
-  const isThisMonth = ym.y === now.getFullYear() && ym.m === now.getMonth() + 1;
   const ins = computeInsights({ data, extras, ym, now, trend });
-  const pace = isThisMonth && budgeted > 0 ? Math.round((data.expenseCents / Math.max(now.getDate(), 1)) * daysInMonth) : null;
 
   return (
     <SafeAreaView style={s.root} edges={['top']}>
@@ -144,19 +139,16 @@ export default function MoneyScreen() {
           </View>
 
           <View style={s.hero}>
-            <Text style={s.heroLabel}>{noIncome ? 'Spent this month' : left >= 0 ? 'Left this month' : 'Over this month'}</Text>
-            <Text style={[s.heroNum, !noIncome && left < 0 && { color: colors.error }]}>{money(Math.abs(left), cur)}</Text>
-            {!noIncome && (
-              <View style={s.flowTrack}><View style={[s.flowFill, { width: `${Math.min(100, (data.expenseCents / data.incomeCents) * 100)}%`, backgroundColor: left < 0 ? colors.error : colors.primary }]} /></View>
+            <Text style={s.heroLabel}>{hasPlan ? (left >= 0 ? 'Left in your plan' : 'Over your plan') : noIncome ? 'Spent this month' : left >= 0 ? 'Left this month' : 'Over this month'}</Text>
+            <Text style={[s.heroNum, (hasPlan || !noIncome) && left < 0 && { color: colors.error }]}>{money(Math.abs(left), cur)}</Text>
+            {(hasPlan || !noIncome) && (
+              <View style={s.flowTrack}><View style={[s.flowFill, { width: `${Math.min(100, (data.expenseCents / (hasPlan ? budgeted : data.incomeCents)) * 100)}%`, backgroundColor: left < 0 ? colors.error : colors.primary }]} /></View>
             )}
             <View style={s.heroRow}>
               <View style={s.heroCell}><Text style={s.heroSmall}>In</Text><Text style={[s.heroVal, { color: GREEN }]}>{money(data.incomeCents, cur)}</Text></View>
               <View style={s.heroCell}><Text style={s.heroSmall}>Out</Text><Text style={s.heroVal}>{money(data.expenseCents, cur)}</Text></View>
-              {budgeted > 0 && <View style={s.heroCell}><Text style={s.heroSmall}>Budgeted</Text><Text style={s.heroVal}>{money(budgeted, cur)}</Text></View>}
+              {budgeted > 0 && <View style={s.heroCell}><Text style={s.heroSmall}>Planned</Text><Text style={s.heroVal}>{money(budgeted, cur)}</Text></View>}
             </View>
-            {pace !== null && pace > budgeted && (
-              <Text style={s.warn}>⚠ At this pace you’ll spend about {money(pace, cur)}, {money(pace - budgeted, cur)} over budget.</Text>
-            )}
           </View>
         </View>
 
@@ -175,64 +167,24 @@ export default function MoneyScreen() {
           <TrendChart trend={trend} cur={cur} year={ym.y} selectedMonth={ym.m} onSelect={(mo) => { setData(null); setYm({ y: ym.y, m: mo }); }} />
         </>)}
 
-        {tab === 'spending' && (<>
-          <View style={s.card}>
-            {shownCats.map((c, i) => {
-              const pct = c.limitCents ? Math.min(c.spentCents / c.limitCents, 1) : 0;
-              const over = c.limitCents && c.spentCents > c.limitCents;
-              return (
-                <PressScale key={c.id} style={[s.crow, i > 0 && s.crowLine]} onPress={() => setCatView(c)} accessibilityLabel={`Category ${c.name}`}>
-                  <Text style={s.cemoji}>{c.emoji || '•'}</Text>
-                  <View style={{ flex: 1 }}>
-                    <View style={s.catTop}>
-                      <Text style={[s.catName, !c.spentCents && { color: colors.textTertiary }]} numberOfLines={1}>{c.name}</Text>
-                      <Text style={[s.catAmt, !c.spentCents && { color: colors.textTertiary, fontWeight: '400' }]}>{money(c.spentCents, cur)}{c.limitCents ? <Text style={s.catOf}> / {money(c.limitCents, cur)}</Text> : null}</Text>
-                    </View>
-                    {c.limitCents ? (
-                      <View style={s.barTrack}><View style={[s.barFill, { width: `${Math.max(pct * 100, c.spentCents ? 3 : 0)}%`, backgroundColor: over ? colors.error : pct > 0.85 ? colors.warning : colors.primary }]} /></View>
-                    ) : (
-                      <View style={s.barTrack}><View style={[s.barFill, { width: `${data.expenseCents ? Math.max((c.spentCents / data.expenseCents) * 100, c.spentCents ? 2 : 0) : 0}%`, backgroundColor: colors.primary, opacity: 0.55 }]} /></View>
-                    )}
-                  </View>
-                </PressScale>
-              );
-            })}
-            {emptyCats.length > 0 && (
-              <TouchableOpacity style={[s.crow, s.crowLine, { justifyContent: 'center' }]} onPress={() => setShowEmpty(!showEmpty)}>
-                <Text style={s.link}>{showEmpty ? 'Hide' : 'Show'} {emptyCats.length} unused categories</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-          {incomeCats.some((c) => c.spentCents > 0) && (<>
-            <Text style={s.section}>Income</Text>
-            <View style={s.card}>
-              {incomeCats.filter((c) => c.spentCents > 0).map((c, i) => (
-                <PressScale key={c.id} style={[s.crow, i > 0 && s.crowLine]} onPress={() => setCatView(c)}>
-                  <Text style={s.cemoji}>{c.emoji || '•'}</Text>
-                  <View style={{ flex: 1 }}><View style={s.catTop}><Text style={s.catName}>{c.name}</Text><Text style={[s.catAmt, { color: GREEN }]}>{money(c.spentCents, cur)}</Text></View></View>
-                </PressScale>
-              ))}
-            </View>
-          </>)}
-        </>)}
+        {tab === 'budget' && (
+          <BudgetTab s={s} colors={colors} data={data} cur={cur} budget={budget} onOpen={setCatView} onAdd={() => setEditCat({})} onChanged={() => loadMonth()} />
+        )}
 
         {tab === 'plan' && (<>
           <BillsSection budget={budget} data={data} extras={extras} ym={ym} now={now} cur={cur} onChanged={() => loadMonth()} />
           <GoalsSection budget={budget} extras={extras} cur={cur} onChanged={() => loadMonth()} />
         </>)}
 
-        {tab === 'activity' && (<>
-          {data.transactions.length === 0 && <Text style={s.muted}>Nothing yet this month. Tap + to add your first.</Text>}
-          <View style={data.transactions.length ? s.card : null}>
-            {data.transactions.slice(0, 100).map((t, i) => <View key={t.id} style={i > 0 && s.crowLine}><TxnRow t={t} cat={catById[t.categoryId]} cur={cur} s={s} onPress={() => setAdding({ txn: t })} /></View>)}
-          </View>
-        </>)}
+        {tab === 'activity' && (
+          <ActivityTab s={s} colors={colors} data={data} cur={cur} catById={catById} now={now} onOpen={(t) => setAdding({ txn: t })} TxnRow={TxnRow} />
+        )}
       </ScrollView>
 
       <TouchableOpacity style={s.fab} onPress={() => setAdding({})} accessibilityLabel="Add transaction"><Ionicons name="add" size={32} color={colors.background} /></TouchableOpacity>
 
       {adding && (
-        <AddSheet s={s} colors={colors} budget={budget} data={data} initial={adding} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); loadMonth(); }} />
+        <AddSheet s={s} colors={colors} cur={cur} budget={budget} data={data} initial={adding} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); loadMonth(); }} />
       )}
 
       <Modal visible={!!catView} animationType="slide" transparent onRequestClose={() => setCatView(null)}>
@@ -243,12 +195,14 @@ export default function MoneyScreen() {
               {data.transactions.filter((t) => t.categoryId === catView.id).map((t) => <TxnRow key={t.id} t={t} cat={catView} cur={cur} s={s} onPress={() => { setCatView(null); setAdding({ txn: t }); }} />)}
               {data.transactions.filter((t) => t.categoryId === catView.id).length === 0 && <Text style={s.muted}>No transactions this month.</Text>}
             </ScrollView>
-            {budget.role === 'OWNER' && <LimitEditor s={s} colors={colors} cat={catView} budget={budget} onSaved={() => { setCatView(null); loadMonth(); }} />}
+            {budget.role === 'OWNER' && <TouchableOpacity onPress={() => { const c = catView; setCatView(null); setEditCat({ cat: c }); }} style={{ paddingVertical: 10 }}><Text style={s.link}>✏️ Edit category and monthly plan</Text></TouchableOpacity>}
             <TouchableOpacity style={s.primaryBtn} onPress={() => { const id = catView.id; setCatView(null); setAdding({ categoryId: id }); }}><Text style={s.primaryBtnText}>Add to {catView.name}</Text></TouchableOpacity>
             <TouchableOpacity onPress={() => setCatView(null)} style={{ padding: 14 }}><Text style={s.muted}>Close</Text></TouchableOpacity>
           </>)}
         </View></View>
       </Modal>
+
+      {editCat && <CategorySheet s={s} colors={colors} budget={budget} cat={editCat.cat} onClose={() => setEditCat(null)} onSaved={() => { setEditCat(null); loadMonth(); }} />}
 
       {showSettings && (
         <SettingsSheet s={s} colors={colors} budget={budget} onClose={() => setShowSettings(false)} onChanged={refresh}
@@ -271,79 +225,6 @@ function TxnRow({ t, cat, cur, s, onPress }) {
       </View>
       <Text style={[s.catAmt, t.kind === 'INCOME' && { color: GREEN }]}>{t.kind === 'INCOME' ? '+' : '−'}{money(t.amountCents, cur)}</Text>
     </PressScale>
-  );
-}
-
-function AddSheet({ s, colors, budget, data, initial, onClose, onSaved }) {
-  const t = initial.txn;
-  const [kind, setKind] = useState(t?.kind || 'EXPENSE');
-  const [amount, setAmount] = useState(t ? String(t.amountCents / 100) : '');
-  const [note, setNote] = useState(t?.note || '');
-  const [categoryId, setCategoryId] = useState(t?.categoryId || initial.categoryId || null);
-  const [day, setDay] = useState(t ? new Date(`${t.occurredOn}T12:00:00`) : new Date());
-  const [busy, setBusy] = useState(false);
-  const cats = data.categories.filter((c) => c.kind === kind && !c.archived);
-  const cents = toCents(amount);
-
-  const save = async () => {
-    if (!cents) return Alert.alert('Enter an amount');
-    setBusy(true);
-    try { await finSaveTxn(budget.id, { id: t?.id, categoryId, kind, amountCents: cents, note: note.trim(), occurredOn: iso(day) }); onSaved(); }
-    catch (e) { setBusy(false); Alert.alert('Couldn’t save', e.message); }
-  };
-  const del = () => Alert.alert('Delete this?', 'This can’t be undone.', [
-    { text: 'Cancel', style: 'cancel' },
-    { text: 'Delete', style: 'destructive', onPress: async () => { try { await finDeleteTxn(budget.id, t.id); onSaved(); } catch (e) { Alert.alert('Couldn’t delete', e.message); } } },
-  ]);
-  const shiftDay = (n) => setDay((d) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; });
-
-  return (
-    <Modal visible animationType="slide" transparent onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={s.sheetWrap}>
-        <View style={s.sheet}>
-          <View style={s.seg}>
-            {['EXPENSE', 'INCOME'].map((k) => (
-              <TouchableOpacity key={k} style={[s.segBtn, kind === k && s.segOn]} onPress={() => { setKind(k); setCategoryId(null); }}>
-                <Text style={[s.segText, kind === k && { color: colors.background }]}>{k === 'EXPENSE' ? 'Expense' : 'Income'}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-          <TextInput style={s.amountInput} value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="$0" placeholderTextColor={colors.textTertiary} autoFocus={!t} />
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ maxHeight: 46, marginVertical: 8 }}>
-            {cats.map((c) => (
-              <TouchableOpacity key={c.id} style={[s.chip, categoryId === c.id && s.chipOn]} onPress={() => setCategoryId(c.id)}>
-                <Text style={[s.chipText, categoryId === c.id && { color: colors.background }]}>{c.emoji} {c.name}</Text>
-              </TouchableOpacity>
-            ))}
-          </ScrollView>
-          <TextInput style={s.input} value={note} onChangeText={setNote} placeholder="Note (optional)" placeholderTextColor={colors.textTertiary} maxLength={300} />
-          <View style={s.dayRow}>
-            <TouchableOpacity onPress={() => shiftDay(-1)} style={s.iconBtn}><Ionicons name="chevron-back" size={20} color={colors.text} /></TouchableOpacity>
-            <Text style={s.dayText}>{day.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</Text>
-            <TouchableOpacity onPress={() => shiftDay(1)} style={s.iconBtn}><Ionicons name="chevron-forward" size={20} color={colors.text} /></TouchableOpacity>
-          </View>
-          <TouchableOpacity style={[s.primaryBtn, busy && { opacity: 0.6 }]} disabled={busy} onPress={save}><Text style={s.primaryBtnText}>{t ? 'Save' : 'Add'}</Text></TouchableOpacity>
-          {t && <TouchableOpacity onPress={del} style={{ padding: 12 }}><Text style={{ color: colors.error, textAlign: 'center' }}>Delete</Text></TouchableOpacity>}
-          <TouchableOpacity onPress={onClose} style={{ padding: 10 }}><Text style={s.muted}>Cancel</Text></TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
-  );
-}
-
-function LimitEditor({ s, colors, cat, budget, onSaved }) {
-  const [v, setV] = useState(cat.limitCents ? String(cat.limitCents / 100) : '');
-  const save = async () => {
-    try { await finSaveCategory(budget.id, { ...cat, limitCents: v.trim() ? toCents(v) : null }); onSaved(); }
-    catch (e) { Alert.alert('Couldn’t save', e.message); }
-  };
-  if (cat.kind !== 'EXPENSE') return null;
-  return (
-    <View style={s.limitRow}>
-      <Text style={s.catName}>Monthly limit</Text>
-      <TextInput style={[s.input, { flex: 1, marginHorizontal: 10, marginVertical: 0 }]} value={v} onChangeText={setV} keyboardType="decimal-pad" placeholder="none" placeholderTextColor={colors.textTertiary} />
-      <TouchableOpacity onPress={save} style={s.smallBtn}><Text style={s.smallBtnText}>Set</Text></TouchableOpacity>
-    </View>
   );
 }
 

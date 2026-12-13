@@ -22,6 +22,16 @@ const { Client } = require('pg');
   await expectFail('direct table read', () => as(A, 'select * from familychat."FinTxn"'));
   await expectFail('category from another budget', () => as(A, 'select public.fc_fin_save_txn($1,null,$2,$3,100,null,null)', [b.id, '00000000-0000-0000-0000-000000000000', 'EXPENSE']));
   await expectFail('last owner leaves', () => as(A, 'select public.fc_fin_remove_member($1,$2)', [b.id, A.id]));
+  // category groups + plan
+  const nc = (await as(A, "select public.fc_fin_save_category($1,null,'Gym','🏋️','EXPENSE',5000,false,'WANTS') r", [b.id]))[0].r;
+  console.log(nc.grp === 'WANTS' ? 'ok group saved' : 'FAIL group saved');
+  const mm = (await as(A, 'select public.fc_fin_month($1,2026,12) r', [b.id]))[0].r;
+  const gy = mm.categories.find(x => x.id === nc.id);
+  console.log(gy && gy.group === 'WANTS' && gy.limitCents === 5000 ? 'ok month returns group + plan' : 'FAIL month returns group + plan');
+  await expectFail('unknown group', () => as(A, "select public.fc_fin_save_category($1,null,'X',null,'EXPENSE',null,false,'BOGUS')", [b.id]));
+  await expectFail('blank category name', () => as(A, "select public.fc_fin_save_category($1,null,'  ',null,'EXPENSE',null,false,null)", [b.id]));
+  await expectFail('negative plan', () => as(A, "select public.fc_fin_save_category($1,null,'Neg',null,'EXPENSE',-100,false,null)", [b.id]));
+  await expectFail('member (not owner) edits category', () => as(B, "select public.fc_fin_save_category($1,$2,'Gym','🏋️','EXPENSE',1,false,'WANTS')", [b.id, nc.id]));
   await c.query('set local role anon'); await expectFail('anon calls list', () => c.query('select public.fc_fin_list_budgets()'));
   await c.query('rollback'); await c.end();
 })().catch(e => { console.error('ERR', e.message); process.exit(1); });
