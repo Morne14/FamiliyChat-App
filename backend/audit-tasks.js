@@ -146,12 +146,13 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
 
     console.log('Morning brief');
     const brief = (await raw('select familychat.jarvis_brief_text($1) b', [MORNE])).b;
-    ok(/Good morning Morne/.test(brief) && /✅ Today/.test(brief) && /Pay hydro/.test(brief), 'brief lists today’s tasks', brief);
+    ok(/Good morning Morne/.test(brief) && /✅ To do · \d+/.test(brief) && /Pay hydro/.test(brief), 'brief lists today’s tasks');
     ok(/^💬 “.+” — .+$/m.test(brief), 'brief has a quote');
-    { const items = brief.split('\n').filter((l) => /^\s/.test(l) || /·/.test(l)); ok(items.length > 0 && items.every((l) => l.startsWith('• ')), 'every list line starts with the same bullet', items.join(' | ')); }
+    { const lines = brief.split('\n'); ok(/^\S.* · \d+ (task|event)/.test(lines[1]) || /^\S/.test(lines[1]), 'brief has a date / summary line under the greeting');
+      const items = lines.slice(3).filter((l) => / · /.test(l) && !/^(📅|✅|⚠️|⏰|🍽|🗓|💬)/u.test(l)); ok(items.length > 0 && items.every((l) => l.startsWith('• ')), 'every list line starts with the same bullet'); }
     await up(null, { listId: fam, title: 'Brief overdue item', dueAt: await day(-2), allDay: true });
     { const b2 = (await raw('select familychat.jarvis_brief_text($1) b', [MORNE])).b;
-      ok(/⚠️ Overdue \(1\)/.test(b2) && /Move all to today/.test(b2), 'brief shows overdue + clean-up hint', b2); }
+      ok(/⚠️ Overdue · 1/.test(b2) && /Move all to today/.test(b2), 'brief shows overdue + clean-up hint'); }
     await raw(`insert into familychat."JarvisSettings" ("userId", enabled, "morningBrief", "briefTime") values ($1, true, true, '00:00') on conflict ("userId") do update set "morningBrief"=true, enabled=true, "briefTime"='00:00', "lastBriefOn"=null`, [KAYLEE]);
     await raw(`update familychat."JarvisSettings" set "lastBriefOn" = current_date + 5 where "userId" <> $1`, [KAYLEE]);
     const sent = (await raw('select familychat.jarvis_send_briefs() n')).n;

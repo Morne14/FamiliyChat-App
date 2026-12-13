@@ -154,13 +154,13 @@ BEGIN
   IF to_regclass('familychat."MealPlan"') IS NOT NULL THEN
     FOR e IN EXECUTE $m$SELECT familychat.meal_json(m) FROM familychat."MealPlan" m WHERE m.day = $1 AND m.slot = 'dinner' ORDER BY m."createdAt"$m$
              USING (now() AT TIME ZONE v_tz)::date LOOP
-      v_sec := v_sec || (E'\n🍽 Tonight') || ('• ' || (e->>'title') || coalesce(' · ' || CASE WHEN (e->>'totalMin')::int >= 60
+      v_sec := v_sec || (E'\n🍽 Tonight'::text) || ('• ' || (e->>'title') || coalesce(' · ' || CASE WHEN (e->>'totalMin')::int >= 60
         THEN ((e->>'totalMin')::int / 60) || ' h' || CASE WHEN (e->>'totalMin')::int % 60 > 0 THEN ' ' || ((e->>'totalMin')::int % 60) || ' min' ELSE '' END
         ELSE (e->>'totalMin') || ' min' END, ''));
     END LOOP;
   END IF;
 
-  IF v_ntom > 0 THEN v_sec := v_sec || (E'\n🗓 Tomorrow') || ('• ' || v_ntom || ' task' || CASE WHEN v_ntom > 1 THEN 's' ELSE '' END || ' lined up'); END IF;
+  IF v_ntom > 0 THEN v_sec := v_sec || (E'\n🗓 Tomorrow'::text) || ('• ' || v_ntom || ' task' || CASE WHEN v_ntom > 1 THEN 's' ELSE '' END || ' lined up'); END IF;
   IF v_nev = 0 AND v_ntoday = 0 AND v_nover = 0 THEN v_sec := v_sec || E'\nNothing planned today. Enjoy it 🙂'::text; END IF;
 
   IF v_nev > 0 THEN v_bits := v_bits || (v_nev || ' event' || CASE WHEN v_nev > 1 THEN 's' ELSE '' END); END IF;
