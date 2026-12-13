@@ -113,6 +113,42 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await rpc('fc_board_leave($1)', [b1.id]);
     ok(/not found/i.test((await tryErr(() => get(b1.id))).e || ''), 'leaving a shared board removes it from me');
 
+    console.log('Whiteboards');
+    await as(MORNE);
+    const wb = await save(null, { title: 'Plan', kind: 'whiteboard', background: { type: 'grid' } });
+    ok(wb.kind === 'whiteboard' && wb.role === 'owner', 'a whiteboard can be created');
+    ok((await rpc('fc_boards($1)', ['whiteboard'])).boards.some((b) => b.id === wb.id), 'it is listed under Whiteboards');
+    ok(!(await rpc('fc_boards($1)', ['vision'])).boards.some((b) => b.id === wb.id), '…and not under Dreams');
+    const sid = uid(), shp = uid(), arr = uid(), nid = uid();
+    const wi = await put(wb.id, [
+      { id: sid, type: 'stroke', x: 10, y: 10, w: 100, h: 60, z: 1, data: { pts: '0,0 50,30 100,60', vw: 100, vh: 60, color: '#000', sw: 4 } },
+      { id: shp, type: 'shape', x: 200, y: 50, w: 160, h: 120, z: 2, data: { kind: 'diamond', stroke: '#000', fill: '#fde68a', sw: 3, text: 'Idea' } },
+      { id: arr, type: 'arrow', x: 120, y: 80, w: 80, h: 4, z: 3, data: { kind: 'arrow', color: '#000', sw: 3 } },
+      { id: nid, type: 'note', x: 0, y: 200, w: 180, h: 180, z: 4, data: { text: 'Buy milk', color: '#bfdbfe' } },
+    ]);
+    ok(wi.length === 4, 'stroke, shape, arrow and note are all accepted');
+    const back = (await get(wb.id)).items;
+    ok(back.find((i) => i.id === shp).data.text === 'Idea' && back.find((i) => i.id === nid).data.text === 'Buy milk', 'their data comes back intact');
+    const ed = await put(wb.id, [{ id: nid, data: { text: 'Buy milk and eggs', color: '#bfdbfe' } }]);
+    ok(ed[0].data.text === 'Buy milk and eggs', 'editing a note replaces its text');
+    await rpc('fc_board_share($1,$2,$3)', [wb.id, CHANEL, 'view']);
+    await as(CHANEL);
+    ok((await get(wb.id)).items.length === 4, 'a viewer sees every stroke and shape');
+    ok(/only look/.test((await tryErr(() => put(wb.id, [{ id: uid(), type: 'stroke', data: { pts: '0,0 5,5', vw: 5, vh: 5, color: '#000', sw: 2 } }]))).e || ''), '…but cannot draw');
+    ok(/can.t change/.test((await tryErr(() => rpc('fc_board_remove($1,$2)', [wb.id, [sid]]))).e || ''), '…or erase');
+    await as(MORNE);
+    await rpc('fc_board_share($1,$2,$3)', [wb.id, CHANEL, 'edit']);
+    await as(CHANEL);
+    const cs = uid();
+    await put(wb.id, [{ id: cs, type: 'stroke', x: 5, y: 5, w: 40, h: 40, data: { pts: '0,0 40,40', vw: 40, vh: 40, color: '#dc2626', sw: 4 } }]);
+    ok((await get(wb.id)).items.some((i) => i.id === cs && i.by === 'Chanel'), 'an editor can draw and it shows who drew it');
+    ok((await rpc('fc_board_remove($1,$2)', [wb.id, [cs]])) === 1 && !(await get(wb.id)).items.some((i) => i.id === cs), 'an editor can erase');
+    ok((await rpc('fc_board_restore($1,$2)', [wb.id, [cs]])).length === 1, '…and undo the erase');
+    await as(KAYLEE);
+    ok(/not found/i.test((await tryErr(() => get(wb.id))).e || ''), 'someone not invited cannot see the whiteboard');
+    await as(MORNE);
+    await rpc('fc_board_delete($1)', [wb.id]);
+
     console.log('Family dreams board');
     ok((await put(fam.id, [{ id: uid(), type: 'text', data: { text: 'Cottage' } }])).length === 1, 'any member can add to Family dreams');
     await as(KAYLEE);
