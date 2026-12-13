@@ -96,70 +96,79 @@ CREATE OR REPLACE FUNCTION familychat.jarvis_quote(p_day date) RETURNS text LANG
 $q$;
 
 CREATE OR REPLACE FUNCTION familychat.jarvis_brief_text(p_user text) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public' AS $$
-DECLARE v_tz text := familychat.task_tz(p_user); v_from timestamptz; v_to timestamptz; v_ev jsonb; v_view jsonb; v_lines text[] := '{}';
-        e jsonb; v_name text; n int; v_rem int := 0;
+DECLARE v_tz text := familychat.task_tz(p_user); v_from timestamptz; v_to timestamptz; v_ev jsonb; v_view jsonb; v_sec text[] := '{}';
+        e jsonb; v_name text; n int; v_rem int := 0; v_nev int := 0; v_ntoday int := 0; v_nover int := 0; v_ntom int := 0; v_head text; v_bits text[] := '{}';
 BEGIN
   SELECT split_part(name, ' ', 1) INTO v_name FROM "User" WHERE id = p_user;
   v_from := (date_trunc('day', now() AT TIME ZONE v_tz)) AT TIME ZONE v_tz;
   v_to := v_from + interval '1 day';
   PERFORM set_config('request.jwt.claim.sub', p_user, true);
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', p_user, 'role', 'authenticated')::text, true);
-  -- every list line has the same shape:  • 08:00 · Title   /   • All day · Title   (priority as a coloured dot at the end)
-  v_lines := v_lines || ('☀️ Good morning ' || v_name || ' — ' || to_char(now() AT TIME ZONE v_tz, 'FMDay FMDD FMMonth'))
-                     || ('💬 ' || familychat.jarvis_quote((now() AT TIME ZONE v_tz)::date));
-
+  -- Fixed layout (the phone app draws it as a card; other apps show it as readable text):
+  --   ☀️ Good morning NAME / Weekday D Month · N events · N tasks · N overdue / 💬 quote
+  --   then one block per section, each starting "ICON Title · COUNT" followed by "• TIME · Title" lines.
   BEGIN v_ev := coalesce(public.fc_cal_list(v_from, v_to)->'events', '[]'); EXCEPTION WHEN OTHERS THEN v_ev := '[]'; END;
-  IF jsonb_array_length(v_ev) > 0 THEN
-    v_lines := v_lines || (E'\n📅 Calendar (' || jsonb_array_length(v_ev) || ')');
+  BEGIN v_view := public.fc_tasks_view('mine', NULL, NULL); EXCEPTION WHEN OTHERS THEN v_view := '{}'; END;
+  v_nev := jsonb_array_length(v_ev);
+  v_ntoday := jsonb_array_length(coalesce(v_view->'sections'->'today', '[]'));
+  v_nover := jsonb_array_length(coalesce(v_view->'sections'->'overdue', '[]'));
+  v_ntom := jsonb_array_length(coalesce(v_view->'sections'->'tomorrow', '[]'));
+
+  IF v_nev > 0 THEN
+    v_sec := v_sec || (E'\n📅 Schedule · ' || v_nev);
     FOR e IN SELECT * FROM jsonb_array_elements(v_ev) LIMIT 8 LOOP
-      v_lines := v_lines || ('• ' || CASE WHEN (e->>'allDay')::boolean THEN 'All day' ELSE to_char((e->>'startsAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || ' · ' || coalesce(e->>'title', ''));
+      v_sec := v_sec || ('• ' || CASE WHEN (e->>'allDay')::boolean THEN 'All day' ELSE to_char((e->>'startsAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END || ' · ' || coalesce(e->>'title', ''));
     END LOOP;
+    IF v_nev > 8 THEN v_sec := v_sec || ('+ ' || (v_nev - 8) || ' more in Planner'); END IF;
   END IF;
+
+  IF v_ntoday > 0 THEN
+    v_sec := v_sec || (E'\n✅ To do · ' || v_ntoday);
+    FOR e IN SELECT x FROM jsonb_array_elements(v_view->'sections'->'today') x
+             ORDER BY (x->>'allDay')::boolean, CASE WHEN NOT (x->>'allDay')::boolean THEN (x->>'dueAt')::timestamptz END, (x->>'priority')::int DESC LIMIT 10 LOOP
+      v_sec := v_sec || ('• ' || CASE WHEN (e->>'allDay')::boolean THEN 'Today' ELSE to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END
+        || ' · ' || (e->>'title')
+        || CASE (e->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END
+        || CASE WHEN e->>'assigneeId' IS NOT NULL AND e->>'assigneeId' <> p_user THEN ' → ' || coalesce(e->>'assigneeName', '') ELSE '' END);
+    END LOOP;
+    IF v_ntoday > 10 THEN v_sec := v_sec || ('+ ' || (v_ntoday - 10) || ' more in Planner'); END IF;
+  END IF;
+
+  IF v_nover > 0 THEN
+    v_sec := v_sec || (E'\n⚠️ Overdue · ' || v_nover);
+    FOR e IN SELECT * FROM jsonb_array_elements(v_view->'sections'->'overdue') LIMIT 6 LOOP
+      v_sec := v_sec || ('• ' || to_char(CASE WHEN (e->>'allDay')::boolean THEN (e->>'dueAt')::timestamptz AT TIME ZONE 'UTC' ELSE (e->>'dueAt')::timestamptz AT TIME ZONE v_tz END, 'Dy DD Mon')
+        || ' · ' || (e->>'title') || CASE (e->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END);
+    END LOOP;
+    IF v_nover > 6 THEN v_sec := v_sec || ('+ ' || (v_nover - 6) || ' more'); END IF;
+    v_sec := v_sec || 'Tip: Planner → Tasks → “Move all to today”, or ask me to sort them.'::text;
+  END IF;
+
+  FOR e IN SELECT jsonb_build_object('text', text, 'dueAt', "dueAt") FROM "JarvisReminder" WHERE "userId" = p_user AND "sentAt" IS NULL AND "dueAt" < v_to ORDER BY "dueAt" LOOP
+    v_rem := v_rem + 1;
+    IF v_rem = 1 THEN v_sec := v_sec || E'\n⏰ Reminders'::text; END IF;
+    v_sec := v_sec || ('• ' || to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') || ' · ' || (e->>'text'));
+  END LOOP;
 
   -- tonight's dinner from the meal plan (meal-plan.sql)
   IF to_regclass('familychat."MealPlan"') IS NOT NULL THEN
     FOR e IN EXECUTE $m$SELECT familychat.meal_json(m) FROM familychat."MealPlan" m WHERE m.day = $1 AND m.slot = 'dinner' ORDER BY m."createdAt"$m$
              USING (now() AT TIME ZONE v_tz)::date LOOP
-      v_lines := v_lines || (E'
-🍽 Tonight · ' || (e->>'title') || coalesce(' (' || CASE WHEN (e->>'totalMin')::int >= 60
+      v_sec := v_sec || (E'\n🍽 Tonight') || ('• ' || (e->>'title') || coalesce(' · ' || CASE WHEN (e->>'totalMin')::int >= 60
         THEN ((e->>'totalMin')::int / 60) || ' h' || CASE WHEN (e->>'totalMin')::int % 60 > 0 THEN ' ' || ((e->>'totalMin')::int % 60) || ' min' ELSE '' END
-        ELSE (e->>'totalMin') || ' min' END || ')', ''));
+        ELSE (e->>'totalMin') || ' min' END, ''));
     END LOOP;
   END IF;
 
-  BEGIN v_view := public.fc_tasks_view('mine', NULL, NULL); EXCEPTION WHEN OTHERS THEN v_view := '{}'; END;
-  n := jsonb_array_length(coalesce(v_view->'sections'->'today', '[]'));
-  IF n > 0 THEN
-    v_lines := v_lines || (E'\n✅ Today (' || n || ')');
-    -- timed tasks first in time order, then all-day ones by priority
-    FOR e IN SELECT x FROM jsonb_array_elements(v_view->'sections'->'today') x
-             ORDER BY (x->>'allDay')::boolean, CASE WHEN NOT (x->>'allDay')::boolean THEN (x->>'dueAt')::timestamptz END, (x->>'priority')::int DESC LIMIT 10 LOOP
-      v_lines := v_lines || ('• ' || CASE WHEN (e->>'allDay')::boolean THEN 'All day' ELSE to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') END
-        || ' · ' || (e->>'title')
-        || CASE (e->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END
-        || CASE WHEN e->>'assigneeId' IS NOT NULL AND e->>'assigneeId' <> p_user THEN ' → ' || coalesce(e->>'assigneeName', '') ELSE '' END);
-    END LOOP;
-  END IF;
-  n := jsonb_array_length(coalesce(v_view->'sections'->'overdue', '[]'));
-  IF n > 0 THEN
-    v_lines := v_lines || (E'\n⚠️ Overdue (' || n || ')');
-    FOR e IN SELECT * FROM jsonb_array_elements(v_view->'sections'->'overdue') LIMIT 6 LOOP
-      v_lines := v_lines || ('• ' || to_char(CASE WHEN (e->>'allDay')::boolean THEN (e->>'dueAt')::timestamptz AT TIME ZONE 'UTC' ELSE (e->>'dueAt')::timestamptz AT TIME ZONE v_tz END, 'Dy DD Mon')
-        || ' · ' || (e->>'title') || CASE (e->>'priority')::int WHEN 3 THEN ' 🔴' WHEN 2 THEN ' 🟠' WHEN 1 THEN ' 🔵' ELSE '' END);
-    END LOOP;
-    v_lines := v_lines || 'Tip: tap “Move all to today” in Planner → Tasks, or ask me to sort them.'::text;
-  END IF;
-  FOR e IN SELECT jsonb_build_object('text', text, 'dueAt', "dueAt") FROM "JarvisReminder" WHERE "userId" = p_user AND "sentAt" IS NULL AND "dueAt" < v_to ORDER BY "dueAt" LOOP
-    IF v_rem = 0 THEN v_lines := v_lines || E'\n⏰ Reminders'::text; END IF;
-    v_rem := v_rem + 1;
-    v_lines := v_lines || ('• ' || to_char((e->>'dueAt')::timestamptz AT TIME ZONE v_tz, 'HH24:MI') || ' · ' || (e->>'text'));
-  END LOOP;
-  n := jsonb_array_length(coalesce(v_view->'sections'->'tomorrow', '[]'));
-  IF n > 0 THEN v_lines := v_lines || (E'\n🗓 Tomorrow: ' || n || ' task' || CASE WHEN n > 1 THEN 's' ELSE '' END); END IF;
-  IF jsonb_array_length(v_ev) = 0 AND coalesce(jsonb_array_length(v_view->'sections'->'today'), 0) = 0 AND coalesce(jsonb_array_length(v_view->'sections'->'overdue'), 0) = 0 THEN
-    v_lines := v_lines || E'\nNothing planned today. Enjoy it 🙂'::text;
-  END IF;
-  RETURN array_to_string(v_lines, E'\n');
+  IF v_ntom > 0 THEN v_sec := v_sec || (E'\n🗓 Tomorrow') || ('• ' || v_ntom || ' task' || CASE WHEN v_ntom > 1 THEN 's' ELSE '' END || ' lined up'); END IF;
+  IF v_nev = 0 AND v_ntoday = 0 AND v_nover = 0 THEN v_sec := v_sec || E'\nNothing planned today. Enjoy it 🙂'::text; END IF;
+
+  IF v_nev > 0 THEN v_bits := v_bits || (v_nev || ' event' || CASE WHEN v_nev > 1 THEN 's' ELSE '' END); END IF;
+  IF v_ntoday > 0 THEN v_bits := v_bits || (v_ntoday || ' task' || CASE WHEN v_ntoday > 1 THEN 's' ELSE '' END); END IF;
+  IF v_nover > 0 THEN v_bits := v_bits || (v_nover || ' overdue'); END IF;
+  v_head := to_char(now() AT TIME ZONE v_tz, 'FMDay FMDD FMMonth') || CASE WHEN array_length(v_bits, 1) > 0 THEN ' · ' || array_to_string(v_bits, ' · ') ELSE '' END;
+  RETURN ('☀️ Good morning ' || v_name) || E'\n' || v_head || E'\n\n💬 ' || familychat.jarvis_quote((now() AT TIME ZONE v_tz)::date)
+         || E'\n' || array_to_string(v_sec, E'\n');
 END $$;
 
 CREATE OR REPLACE FUNCTION familychat.jarvis_send_briefs() RETURNS int LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'familychat', 'public' AS $$

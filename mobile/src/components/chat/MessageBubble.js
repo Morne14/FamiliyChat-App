@@ -20,6 +20,8 @@ import { extractUrl } from '../../utils/linkPreview';
 import { deleteMessage, starMessage, editMessage, pinMessage, reactToMessage, jarvisAsk, splitJarvisMarkers, JARVIS_ID } from '../../api/chat.api';
 import JarvisApproval from './JarvisApproval';
 import JarvisPhoto from './JarvisPhoto';
+import BriefCard from './BriefCard';
+import { parseBrief } from '../../utils/brief';
 import { useChatStore } from '../../store';
 import { useSocket } from '../../contexts/SocketContext';
 import { retrySend, discardPending } from '../../utils/outbox';
@@ -87,6 +89,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const plainText = String(message.content || '').replace(/\[\[jarvis-[a-z]+:[^\]]*\]\]/g, '').trim();
   const jarvisParts = isJarvis && message.type === 'TEXT' ? splitJarvisMarkers(message.content) : null;
   const textContent = jarvisParts ? jarvisParts.clean : message.content;
+  const brief = isJarvis && message.type === 'TEXT' && message.format !== 'html' ? parseBrief(message.content) : null;
   const linkUrl = message.type === 'TEXT' && !isDeleted ? extractUrl(textContent) : null;
   const askJarvis = async () => {
     setMenuVisible(false);
@@ -259,7 +262,8 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
               {message.type === 'TEXT' && message.format === 'html' && (
                 <RichText html={message.content} style={s.text} linkColor={colors.primary} codeBg={`${colors.border}`} />
               )}
-              {message.type === 'TEXT' && message.format !== 'html' && jarvisParts?.segments.length > 0 && (
+              {brief && <BriefCard brief={brief} width={Math.min(Dimensions.get('window').width * 0.78, 420)} />}
+              {!brief && message.type === 'TEXT' && message.format !== 'html' && jarvisParts?.segments.length > 0 && (
                 // the email digest: each item with its own Approve / ✏️ right under it
                 <>
                   {jarvisParts.segments.map((seg, i) => (seg.action
@@ -268,7 +272,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
                   {jarvisParts.photos.map((id) => <JarvisPhoto key={id} photoId={id} />)}
                 </>
               )}
-              {message.type === 'TEXT' && message.format !== 'html' && !(jarvisParts?.segments.length > 0) && (
+              {!brief && message.type === 'TEXT' && message.format !== 'html' && !(jarvisParts?.segments.length > 0) && (
                 <>
                   <Text style={s.text}>
                     {linkUrl ? (
