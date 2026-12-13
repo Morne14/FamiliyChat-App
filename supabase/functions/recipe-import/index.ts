@@ -35,11 +35,13 @@ function safeUrl(raw: string): URL {
     throw new UserError("That link can't be imported");
   return u;
 }
+import { assertPublicHost } from "../_shared/netsafe.ts";
 class UserError extends Error { needsText = false; constructor(m: string, needsText = false) { super(m); this.needsText = needsText; } }
 
 async function get(url: URL, ua = UA, maxBytes = 3_000_000): Promise<{ text: string; finalUrl: string }> {
   let cur = url;
   for (let hop = 0; hop < 5; hop++) {             // follow redirects ourselves so every hop is checked
+    await assertPublicHost(cur, (m) => new UserError(m));
     const res = await fetch(cur, { headers: { "User-Agent": ua, "Accept": "text/html,application/xhtml+xml", "Accept-Language": "en-CA,en;q=0.9" },
       redirect: "manual", signal: AbortSignal.timeout(12000) });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) { cur = safeUrl(new URL(res.headers.get("location")!, cur).toString()); continue; }
@@ -196,8 +198,16 @@ function fromClaude(x: any, base: Partial<Draft>): { draft: Draft; warnings: str
 async function keepImage(src: string | null, user: string): Promise<string | null> {
   if (!src) return null;
   try {
-    const u = safeUrl(src);
-    const res = await fetch(u, { headers: { "User-Agent": UA }, signal: AbortSignal.timeout(10000) });
+    let u = safeUrl(src);
+    let res: Response | null = null;
+    for (let hop = 0; hop < 4; hop++) {                      // redirects are followed by hand so each hop is checked
+      await assertPublicHost(u, (m) => new UserError(m));
+      res = await fetch(u, { headers: { "User-Agent": UA }, redirect: "manual", signal: AbortSignal.timeout(10000) });
+      const loc = res.status >= 300 && res.status < 400 ? res.headers.get("location") : null;
+      if (!loc) break;
+      await res.body?.cancel(); u = safeUrl(new URL(loc, u).toString()); res = null;
+    }
+    if (!res) return null;
     const type = res.headers.get("content-type") || "";
     if (!res.ok || !type.startsWith("image/")) return null;
     const bytes = new Uint8Array(await res.arrayBuffer());

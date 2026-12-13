@@ -33,9 +33,11 @@ const meta = (html: string, prop: string): string[] => {
   return out;
 };
 
+import { assertPublicHost } from "../_shared/netsafe.ts";
 async function fetchHead(url: URL): Promise<{ kind: "image" | "html"; text?: string; finalUrl: string }> {
   let cur = url;
   for (let hop = 0; hop < 5; hop++) {
+    await assertPublicHost(cur, (m) => new Error(m));
     const res = await fetch(cur, { headers: { "User-Agent": UA, "Accept": "text/html,image/*,*/*;q=0.8", "Accept-Language": "en-CA,en;q=0.9" }, redirect: "manual", signal: AbortSignal.timeout(12000) });
     if (res.status >= 300 && res.status < 400 && res.headers.get("location")) { cur = safeUrl(new URL(res.headers.get("location")!, cur).toString()); continue; }
     if (!res.ok) throw new UserError(res.status === 403 || res.status === 429 ? "That site doesn't let apps read it. Save the picture to your phone and add it from your photos instead." : `The site answered ${res.status}`);

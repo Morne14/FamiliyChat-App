@@ -1,0 +1,10 @@
+const {Client}=require('pg');
+(async()=>{const c=new Client({connectionString:process.env.DIRECT_URL.split('?')[0],ssl:{rejectUnauthorized:false}});await c.connect();
+const q=async(s,p)=>(await c.query(s,p)).rows;
+console.log('== ALL schemas: tables reachable by anon/authenticated and their RLS state ==');
+console.table(await q(`select n.nspname sch, c.relname tbl, c.relrowsecurity rls, (select string_agg(distinct privilege_type,',') from information_schema.role_table_grants g where g.table_schema=n.nspname and g.table_name=c.relname and g.grantee='anon') anon_priv, (select string_agg(distinct privilege_type,',') from information_schema.role_table_grants g where g.table_schema=n.nspname and g.table_name=c.relname and g.grantee='authenticated') auth_priv from pg_class c join pg_namespace n on n.oid=c.relnamespace where c.relkind in ('r','v','m','p') and n.nspname not in ('pg_catalog','information_schema','pg_toast','cron','vault','extensions','graphql','graphql_public','realtime','supabase_migrations','_realtime','net','pgsodium','pgsodium_masks','supabase_functions','auth','storage') and (has_table_privilege('anon',c.oid,'SELECT') or has_table_privilege('authenticated',c.oid,'SELECT') or has_table_privilege('anon',c.oid,'INSERT') or has_table_privilege('authenticated',c.oid,'INSERT')) order by 1,2`));
+console.log('== policies on the 6 directly-readable familychat tables ==');
+console.table(await q(`select tablename, policyname, cmd, roles, left(qual,160) qual from pg_policies where schemaname='familychat' order by 1,2`));
+console.log('== exposed functions in other schemas callable by anon (excluding extensions) ==');
+console.table(await q(`select n.nspname, p.proname from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname not in ('pg_catalog','information_schema','extensions','graphql','graphql_public','realtime','vault','pgsodium','net','cron','storage','auth','supabase_functions','familychat') and has_function_privilege('anon',p.oid,'EXECUTE') and p.proname not like 'fc\\_%' order by 1,2 limit 60`));
+await c.end()})()
