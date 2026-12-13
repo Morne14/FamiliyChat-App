@@ -34,3 +34,48 @@ export function parseBrief(text) {
   if (!out.sections.length && !out.empty) out.empty = 'Nothing planned today. Enjoy it 🙂';
   return out;
 }
+
+// ---- other Jarvis notices (reminder, nudge, quiet-hours digest, Google connect, home alert) ----
+// Same grammar: "ICON Title[: body]" then optional "• row" lines and plain paragraphs.
+const NOTICE = {
+  '⏰': { tone: 'reminders', title: 'Reminder' },
+  '👋': { tone: 'schedule', title: 'Nudge' },
+  '🌙': { tone: 'tomorrow', title: 'While you were away' },
+  '🔗': { tone: 'todo', title: 'Google connected' },
+  '🔌': { tone: 'overdue', title: 'Needs attention' },
+  '🚨': { tone: 'overdue', title: 'Home alert' },
+};
+const SYSTEM_LINE = /^(That request expired\.|Cancelled\. Nothing was done\.|You've switched me off\.)/;
+
+export function parseSystemLine(text) {
+  const t = String(text || '').trim();
+  return t.length < 140 && !t.includes('\n') && SYSTEM_LINE.test(t) ? t : null;
+}
+
+export function parseNotice(text) {
+  const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
+  const m = lines[0]?.match(/^(⏰|👋|🌙|🔗|🔌|🚨)\s*(.*)$/u);
+  if (!m || lines.length > 30) return null;
+  const def = NOTICE[m[1]];
+  let title = def.title, body = [];
+  const rest = m[2].trim();
+  const c = rest.indexOf(': ');
+  if (m[1] === '🚨' || m[1] === '⏰' && c < 0) body.push(rest.replace(/^Reminder:\s*/, ''));
+  else if (rest.endsWith(':')) title = rest.slice(0, -1);
+  else if (c > 0 && c < 60) { title = rest.slice(0, c); body.push(rest.slice(c + 2)); }
+  else if (m[1] === '🔗' || m[1] === '🔌') title = rest || title;
+  else body.push(rest);
+  if (m[1] === '⏰' && c > 0 && /^Reminder$/.test(rest.slice(0, c))) title = 'Reminder';
+  const rows = [], paras = [];
+  for (const raw of lines.slice(1)) {
+    const l = raw.trim();
+    if (!l) continue;
+    if (l.startsWith('•')) {
+      const b = l.replace(/^•\s*/, '');
+      const t = b.match(/^(\d{1,2}:\d{2})\s+(.*)$/);
+      rows.push(t ? { when: t[1], title: t[2] } : { when: '', title: b });
+    } else paras.push(l);
+  }
+  if (m[1] === '👋' && paras.length) { /* keep the quoted note and the closing hint as paragraphs */ }
+  return { icon: m[1], tone: def.tone, title, body: body.filter(Boolean), rows, paras };
+}
