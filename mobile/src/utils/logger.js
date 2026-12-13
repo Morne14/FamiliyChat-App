@@ -37,6 +37,10 @@ const flush = () => {
   }, 500);
 };
 
+// Listeners told about every error / fatal entry (the error reporter and the in-app "Report" banner)
+const sinks = new Set();
+export const onLoggedError = (fn) => { sinks.add(fn); return () => sinks.delete(fn); };
+
 const add = (level, args) => {
   const message = args
     .map((a) => {
@@ -49,6 +53,7 @@ const add = (level, args) => {
     .join(' ');
 
   buffer.push({ ts: new Date().toISOString(), level, message });
+  if (level === 'error' || level === 'fatal') { for (const fn of sinks) { try { fn({ level, message, stack: args.find((a) => a instanceof Error)?.stack }); } catch {} } }
   if (buffer.length > MAX_ENTRIES) buffer = buffer.slice(-MAX_ENTRIES);
   flush();
 };

@@ -6,6 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '../../contexts/ThemeContext';
 import { getLogs, clearLogs, logError } from '../../utils/logger';
+import { reportError } from '../../utils/errorReporter';
 
 const LEVEL_COLORS = { fatal: '#d32f2f', error: '#d32f2f', warn: '#ed6c02', info: '#0288d1' };
 
@@ -29,6 +30,11 @@ export default function DebugLogScreen({ navigation }) {
     } catch (e) { logError('screens/profile/DebugLogScreen.js', e); }
   };
 
+  const handleSend = async () => {
+    const ok = await reportError({ message: 'Log sent from Debug Log', kind: 'manual', auto: false, note: 'Sent from Settings > Debug Log' });
+    Alert.alert('Send to developer', ok ? 'Sent. Thank you.' : 'Saved. It will be sent when you are online.');
+  };
+
   const handleClear = () => {
     Alert.alert('Clear log', 'Delete all recorded entries?', [
       { text: 'Cancel' },
@@ -46,6 +52,9 @@ export default function DebugLogScreen({ navigation }) {
         <Text style={s.headerTitle}>Debug Log</Text>
         <TouchableOpacity onPress={refresh} style={s.iconBtn}>
           <Ionicons name="refresh" size={22} color={colors.headerText} />
+        </TouchableOpacity>
+        <TouchableOpacity accessibilityLabel="Send log to developer" onPress={handleSend} style={s.iconBtn}>
+          <Ionicons name="paper-plane-outline" size={22} color={colors.headerText} />
         </TouchableOpacity>
         <TouchableOpacity onPress={handleShare} style={s.iconBtn}>
           <Ionicons name="share-outline" size={22} color={colors.headerText} />
