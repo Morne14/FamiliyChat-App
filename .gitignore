@@ -25,3 +25,6 @@ setup-supabase.js
 
 # the phone app lives in mobile/ (its own history was merged in on 12 Dec 2026)
 mobile/.expo/
+
+# private alert address for the ERM system (contains the token)
+erm-alert-url.txt
