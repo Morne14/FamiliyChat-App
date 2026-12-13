@@ -20,6 +20,7 @@ import Planner from './Planner';
 import Home from './Home';
 import Cookbook from './Cookbook';
 import Boards from './Boards';
+import Money from './Money';
 import { syncTimeZone, setChatOrder, resetChatOrder } from '../api/chat.api';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -49,6 +50,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
   const [showHome, setShowHome] = useState(false);
   const [showCookbook, setShowCookbook] = useState(false);
   const [showBoards, setShowBoards] = useState(false);
+  const [showMoney, setShowMoney] = useState(false);
   useEffect(() => { syncTimeZone(); }, []);
   const [menu, setMenu] = useState(null);            // { x, y, conv } context menu for a chat
   const [showArchived, setShowArchived] = useState(false);
@@ -531,6 +533,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
           <button className="icon-btn" title="Planner" onClick={() => setShowPlanner(true)}>📅</button>
           <button className="icon-btn" title="Family cookbook" onClick={() => setShowCookbook(true)}>🍳</button>
           <button className="icon-btn" title="Boards (dreams and whiteboards)" onClick={() => setShowBoards(true)}>🖼️</button>
+          <button className="icon-btn" title="Money and budget" onClick={() => setShowMoney(true)}>💰</button>
           {!me.isChild && <button className="icon-btn" title="Home: alarm, cameras, lights" onClick={() => setShowHome(true)}>🏠</button>}
           <button className="icon-btn" title="Status" onClick={() => setShowStatus(true)}>◔</button>
           <button className="icon-btn" title="New chat or group" onClick={() => setShowNew(true)}>＋</button>
@@ -655,6 +658,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
       {showHome && <Home onClose={() => setShowHome(false)} />}
       {showCookbook && <Cookbook onClose={() => setShowCookbook(false)} />}
       {showBoards && <Boards onClose={() => setShowBoards(false)} />}
+      {showMoney && <Money onClose={() => setShowMoney(false)} />}
       {showStatus && <Status me={me} onClose={() => setShowStatus(false)} />}
 
       {menu && (

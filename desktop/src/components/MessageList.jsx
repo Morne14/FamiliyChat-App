@@ -3,6 +3,7 @@ import { formatMessageTime, formatDateSeparator, isSameDay } from '../utils/form
 import { useSignedUrl } from '../utils/media';
 import { getMessagePreview } from '../utils/formatters';
 import { parseBotHtml } from '../utils/richText';
+import JarvisCard, { jarvisCardFor } from './JarvisCard';
 import { saveMedia, fileNameFor } from '../utils/download';
 import { jarvisAsk, jarvisDecide, splitJarvisMarkers, homeAlertPhoto, JARVIS_ID } from '../api/chat.api';
 
@@ -226,9 +227,10 @@ function Message({ message, me, isGroup, showSender, quickReactions, onReact, on
         ) : message.type === 'TEXT' ? (
           (() => {
             const j = message.senderId === JARVIS_ID ? splitJarvisMarkers(message.content) : null;
+            const jc = j && message.format !== 'html' ? jarvisCardFor(j.clean) : null;
             return (
               <div className="body">
-                {message.format === 'html' ? <RichBody html={message.content} /> : <LinkText text={j ? j.clean : message.content} />}
+                {jc ? <JarvisCard card={jc} /> : message.format === 'html' ? <RichBody html={message.content} /> : <LinkText text={j ? j.clean : message.content} />}
                 {j?.photos.map((id) => <JarvisPhoto key={id} photoId={id} />)}
                 {j?.actions.map((id) => <JarvisApproval key={id} actionId={id} />)}
               </div>
