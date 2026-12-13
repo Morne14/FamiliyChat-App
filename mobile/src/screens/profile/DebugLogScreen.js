@@ -13,6 +13,8 @@ const LEVEL_COLORS = { fatal: '#d32f2f', error: '#d32f2f', warn: '#ed6c02', info
 export default function DebugLogScreen({ navigation }) {
   const { colors } = useTheme();
   const [logs, setLogs] = useState([]);
+  const [boom, setBoom] = useState(false);
+  if (boom) throw new Error('Test crash from Debug Log (safe to ignore)');
 
   const refresh = useCallback(async () => {
     setLogs(await getLogs());
@@ -49,11 +51,11 @@ export default function DebugLogScreen({ navigation }) {
         <TouchableOpacity accessibilityRole="button" accessibilityLabel="Go back" onPress={() => navigation.goBack()} style={s.iconBtn}>
           <Ionicons name="arrow-back" size={24} color={colors.headerText} />
         </TouchableOpacity>
-        <Text style={s.headerTitle}>Debug Log</Text>
+        <Text style={s.headerTitle} onLongPress={() => logError('Test error from Debug Log (safe to ignore)')} suppressHighlighting>Debug Log</Text>
         <TouchableOpacity onPress={refresh} style={s.iconBtn}>
           <Ionicons name="refresh" size={22} color={colors.headerText} />
         </TouchableOpacity>
-        <TouchableOpacity accessibilityLabel="Send log to developer" onPress={handleSend} style={s.iconBtn}>
+        <TouchableOpacity accessibilityLabel="Send log to developer" onPress={handleSend} onLongPress={() => setBoom(true)} style={s.iconBtn}>
           <Ionicons name="paper-plane-outline" size={22} color={colors.headerText} />
         </TouchableOpacity>
         <TouchableOpacity onPress={handleShare} style={s.iconBtn}>
