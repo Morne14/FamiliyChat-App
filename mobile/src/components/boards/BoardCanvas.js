@@ -33,9 +33,15 @@ export const fitBox = (b, vw, vh, margin = 48, maxScale = 1.2) => {
 const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx, ty, org, cb }) {
   const dx = useSharedValue(0), dy = useSharedValue(0);
   const cxs = useSharedValue(0), cys = useSharedValue(0);
+  const rk = useSharedValue(1);                      // live resize factor (photos, text, stickers): a pure transform on the UI thread, no re-layout
+  const cw = useSharedValue(item.w), ch = useSharedValue(item.h), crot = useSharedValue(item.rot || 0);
+  const uni = item.type !== 'goal' && item.type !== 'shape' && item.type !== 'arrow';
+  const lastK = useSharedValue(1);
+  const rdeg = useSharedValue(item.rot || 0);        // live rotation, also on the UI thread
   const itemRef = useRef(item); itemRef.current = item;
   const start = useRef(null), last = useRef(null);
-  useEffect(() => { dx.value = 0; dy.value = 0; }, [item.x, item.y]); // eslint-disable-line
+  useEffect(() => { dx.value = 0; dy.value = 0; rk.value = 1; }, [item.x, item.y, item.w, item.h]); // eslint-disable-line
+  useEffect(() => { cw.value = item.w; ch.value = item.h; crot.value = item.rot || 0; rdeg.value = item.rot || 0; }, [item.w, item.h, item.rot]); // eslint-disable-line
   useEffect(() => { cxs.value = item.x + item.w / 2; cys.value = item.y + item.h / 2; }, [item.x, item.y, item.w, item.h]); // eslint-disable-line
 
   const begin = useCallback(() => { const it = itemRef.current; start.current = { x: it.x, y: it.y, w: it.w, h: it.h, rot: it.rot || 0, size: it.data?.size }; last.current = null; }, []);
@@ -65,6 +71,15 @@ const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx,
     for (const snap of [0, 90, 180, 270, 360]) if (Math.abs(d - snap) < 4) d = snap % 360;
     last.current = { rot: Math.round(d * 10) / 10 }; cb.current.onLive(itemRef.current.id, last.current);
   }, [cb]);
+  const endUniform = useCallback((k) => {          // finger lifted: save the real size once
+    const it = itemRef.current; if (Math.abs(k - 1) < 0.005) { dx.value = 0; dy.value = 0; rk.value = 1; return; }
+    const a = rad(it.rot || 0), c = Math.cos(a), s = Math.sin(a), w = it.w * k, h = it.h * k, dw = w - it.w, dh = h - it.h;
+    const cx = it.x + it.w / 2 + (dw / 2) * c - (dh / 2) * s, cy = it.y + it.h / 2 + (dw / 2) * s + (dh / 2) * c;
+    const patch = { x: cx - w / 2, y: cy - h / 2, w, h };
+    if (it.type === 'text' && it.data?.size) patch.data = { ...it.data, size: Math.max(8, Math.round(it.data.size * k)) };
+    cb.current.onCommit(it.id, patch);
+  }, [cb]); // eslint-disable-line
+  const rotateEnd = useCallback((deg) => { cb.current.onCommit(itemRef.current.id, { rot: deg }); }, [cb]);
   const end = useCallback(() => { if (last.current) cb.current.onCommit(itemRef.current.id, last.current); last.current = null; }, [cb]);
 
   const drag = useMemo(() => Gesture.Pan().enabled(canEdit).minDistance(5)
@@ -73,26 +88,36 @@ const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx,
     .onEnd(() => { runOnJS(moveEnd)(dx.value, dy.value); })
     .onFinalize((_, ok) => { if (!ok) { dx.value = 0; dy.value = 0; } }), [canEdit]); // eslint-disable-line
   const resize = useMemo(() => Gesture.Pan().minDistance(2)
-    .onStart(() => { runOnJS(begin)(); })
-    .onUpdate((e) => { runOnJS(resizeLive)(e.translationX / sc.value, e.translationY / sc.value); })
-    .onEnd(() => { runOnJS(end)(); }), []); // eslint-disable-line
+    .onStart(() => { if (!uni) runOnJS(begin)(); })
+    .onUpdate((e) => {
+      const ddx = e.translationX / sc.value, ddy = e.translationY / sc.value;
+      if (!uni) { runOnJS(resizeLive)(ddx, ddy); return; }
+      const a = (crot.value * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a), w = cw.value, h = ch.value;
+      const lx = ddx * c + ddy * s, ly = -ddx * s + ddy * c;
+      const k = Math.max(0.15, 1 + (lx * w + ly * h) / (w * w + h * h));
+      const dw = w * (k - 1), dh = h * (k - 1);
+      dx.value = (dw / 2) * c - (dh / 2) * s; dy.value = (dw / 2) * s + (dh / 2) * c; rk.value = k; lastK.value = k;
+    })
+    .onEnd(() => { if (uni) runOnJS(endUniform)(lastK.value); else runOnJS(end)(); }), [uni]); // eslint-disable-line
   const rotate = useMemo(() => Gesture.Pan().minDistance(2)
-    .onStart(() => { runOnJS(begin)(); })
     .onUpdate((e) => {
       const px = org.value.x + tx.value + sc.value * cxs.value, py = org.value.y + ty.value + sc.value * cys.value;
-      runOnJS(rotateLive)((Math.atan2(e.absoluteY - py, e.absoluteX - px) * 180) / Math.PI + 90);
+      let d = (((Math.atan2(e.absoluteY - py, e.absoluteX - px) * 180) / Math.PI + 90) % 360 + 360) % 360;
+      if (Math.abs(d - 0) < 4 || Math.abs(d - 360) < 4) d = 0; else if (Math.abs(d - 90) < 4) d = 90; else if (Math.abs(d - 180) < 4) d = 180; else if (Math.abs(d - 270) < 4) d = 270;
+      rdeg.value = Math.round(d * 10) / 10;
     })
-    .onEnd(() => { runOnJS(end)(); }), []); // eslint-disable-line
+    .onEnd(() => { runOnJS(rotateEnd)(rdeg.value); }), []); // eslint-disable-line
 
-  const posStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dx.value }, { translateY: dy.value }] }));
-  const frameStyle = useAnimatedStyle(() => ({ borderWidth: 2 / sc.value, borderRadius: 4 / sc.value }));
-  const resizeStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 / sc.value }] }));
-  const rotateStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -38 / sc.value }, { scale: 1 / sc.value }] }));
+  const posStyle = useAnimatedStyle(() => ({ transform: [{ translateX: dx.value }, { translateY: dy.value }, { scale: rk.value }] }));
+  const frameStyle = useAnimatedStyle(() => ({ borderWidth: 2 / (sc.value * rk.value), borderRadius: 4 / (sc.value * rk.value) }));
+  const rotStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rdeg.value}deg` }] }));
+  const resizeStyle = useAnimatedStyle(() => ({ transform: [{ scale: 1 / (sc.value * rk.value) }] }));
+  const rotateStyle = useAnimatedStyle(() => ({ transform: [{ translateY: -38 / (sc.value * rk.value) }, { scale: 1 / (sc.value * rk.value) }] }));
 
   return (
     <Animated.View pointerEvents={item.type === 'stroke' && !selected ? 'none' : 'auto'} style={[{ position: 'absolute', left: HALF + item.x, top: HALF + item.y, width: item.w, height: item.h }, posStyle]}>
       <GestureDetector gesture={drag}>
-        <View style={{ width: item.w, height: item.h, transform: [{ rotate: `${item.rot || 0}deg` }] }} collapsable={false}>
+        <Animated.View style={[{ width: item.w, height: item.h }, rotStyle]} collapsable={false}>
           <MemoItemView item={item} />
           {selected && <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { borderColor: '#4aa8ff' }, frameStyle]} />}
           {selected && canEdit && (
@@ -105,7 +130,7 @@ const ItemNode = React.memo(function ItemNode({ item, selected, canEdit, sc, tx,
               </GestureDetector>
             </>
           )}
-        </View>
+        </Animated.View>
       </GestureDetector>
     </Animated.View>
   );
