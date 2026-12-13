@@ -10,6 +10,7 @@ import { logError } from '../../utils/logger';
 import { recipeList } from '../../api/cookbook.api';
 import { minutesLabel } from '../../utils/recipe';
 import MealWeek from '../../components/cookbook/MealWeek';
+import ShopWeek from '../../components/cookbook/ShopWeek';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // The family cookbook: everyone's recipes in one place. Search, tags, favourites; + to add from a link, photo, text or Jarvis.
@@ -77,14 +78,14 @@ export default function CookbookScreen({ navigation }) {
       <View style={s.header}>
         <Text style={s.headerTitle}>Cookbook</Text>
         <View style={s.seg}>
-          {[['recipes', 'Recipes'], ['week', 'This week']].map(([k, l]) => (
+          {[['recipes', 'Recipes'], ['week', 'This week'], ['shop', 'Shop']].map(([k, l]) => (
             <TouchableOpacity key={k} style={[s.segBtn, tab === k && s.segOn]} onPress={() => switchTab(k)}>
               <Text style={[s.segText, tab === k && { color: '#fff' }]}>{l}{k === 'recipes' && data ? ` · ${data.total}` : ''}</Text>
             </TouchableOpacity>
           ))}
         </View>
       </View>
-      {tab === 'week' ? <MealWeek navigation={navigation} /> : <>
+      {tab === 'shop' ? <ShopWeek /> : tab === 'week' ? <MealWeek navigation={navigation} /> : <>
       <View style={{ paddingHorizontal: 12 }}>
         <View style={s.search}>
           <Ionicons name="search" size={18} color={colors.textTertiary} />
@@ -147,7 +148,7 @@ const styles = (c) => StyleSheet.create({
   headerTitle: { color: c.text, fontSize: 22, fontWeight: '700' },
   count: { color: c.textTertiary, fontSize: 13 },
   seg: { flexDirection: 'row', backgroundColor: c.surface, borderRadius: 16, padding: 2 },
-  segBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14 },
+  segBtn: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 14 },
   segOn: { backgroundColor: c.primary },
   segText: { color: c.text, fontSize: 13, fontWeight: '700' },
   search: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.surface, borderRadius: 12, paddingHorizontal: 12 },

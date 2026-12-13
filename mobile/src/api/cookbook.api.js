@@ -73,3 +73,14 @@ export const mealWeek = (from = null, days = 7) => rpc('fc_meal_week', { p_from:
 export const mealSet = (id, meal) => rpc('fc_meal_set', { p_id: id || null, p_meal: meal });
 export const mealDelete = (id) => rpc('fc_meal_delete', { p_id: id });
 export const mealToGroceries = (from, to) => rpc('fc_meal_to_groceries', { p_from: from, p_to: to });
+
+// Weekly shopping agent (parents only; the server decides). Nothing here orders anything: a person approves, then shops.
+export const shopState = (week) => rpc('fc_shop_state', { p_week: week || null });
+export const shopBuild = (from, days) => rpc('fc_shop_build', { p_from: from || null, p_days: days || 7 });
+export const shopItem = (run, id, patch) => rpc('fc_shop_item', { p_run: run, p_id: id || '', p_patch: patch });
+export const shopApprove = (run, confirmOver) => rpc('fc_shop_approve', { p_run: run, p_confirm_over: !!confirmOver });
+export const shopStatus = (run, status) => rpc('fc_shop_status', { p_run: run, p_status: status });
+export const shopDone = (run, cents, store) => rpc('fc_shop_done', { p_run: run, p_actual_cents: cents, p_store: store || null });
+export const shopConfigSet = (cfg) => rpc('fc_shop_config_set', { p_cfg: cfg });
+export const shopStapleSet = (name, amount, store, remove) => rpc('fc_shop_staple_set', { p_name: name, p_amount: amount || null, p_store: store || null, p_remove: !!remove });
+export const shopPantrySet = (name, have) => rpc('fc_shop_pantry_set', { p_name: name, p_have: have });
