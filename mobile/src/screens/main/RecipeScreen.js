@@ -44,6 +44,8 @@ export default function RecipeScreen({ navigation, route }) {
   const [made, setMade] = useState(null);           // "I made it" form
   const [showCard, setShowCard] = useState(false);
   const [sound, setSound] = useState(null);
+  const [ringing, setRinging] = useState(null);     // label of the timer that is going off (alarm loops until Stop)
+  const alarm = useRef(null);
   const [plan, setPlan] = useState(false);          // "Plan it" day picker
   const [photoBusy, setPhotoBusy] = useState(false);  // saving a cover picture (hooks must stay above the early return below)
   const pinch = useRef(null);
@@ -59,6 +61,22 @@ export default function RecipeScreen({ navigation, route }) {
     }).catch(() => {});
   }, []);
   useEffect(() => () => { sound?.unloadAsync(); }, [sound]);
+  const stopAlarm = useCallback(async () => {
+    Vibration.cancel(); setRinging(null);
+    const a = alarm.current; alarm.current = null;
+    if (a) { clearTimeout(a.timeout); try { await a.snd.stopAsync(); await a.snd.unloadAsync(); } catch (e) { /* already gone */ } }
+  }, []);
+  const startAlarm = useCallback(async (label) => {
+    setRinging(label);
+    Vibration.vibrate([0, 700, 400, 700, 400, 700, 400, 700], true);
+    if (alarm.current) return;                       // already ringing for another timer
+    try {
+      await Audio.setAudioModeAsync({ playsInSilentModeIOS: true, staysActiveInBackground: true, shouldDuckAndroid: false });
+      const { sound: snd } = await Audio.Sound.createAsync(require('../../../assets/timer-alarm.wav'), { shouldPlay: true, isLooping: true, volume: 1 });
+      alarm.current = { snd, timeout: setTimeout(() => { stopAlarm(); }, 3 * 60 * 1000) };   // never rings forever
+    } catch (e) { logError('RecipeScreen alarm', e); }
+  }, [stopAlarm]);
+  useEffect(() => () => { const a = alarm.current; alarm.current = null; Vibration.cancel(); if (a) { clearTimeout(a.timeout); a.snd.unloadAsync().catch(() => {}); } }, []);
 
   // timers: a local notification is scheduled for each, so it rings with the screen off; the screen shows the countdown
   useEffect(() => {
@@ -66,10 +84,10 @@ export default function RecipeScreen({ navigation, route }) {
     const t = setInterval(() => {
       tick((n) => n + 1);
       const now = Date.now();
-      timers.forEach((x) => { if (!x.rang && x.endsAt <= now) { x.rang = true; Vibration.vibrate([0, 600, 300, 600, 300, 600]); } });
+      timers.forEach((x) => { if (!x.rang && x.endsAt <= now) { x.rang = true; startAlarm(x.label); } });
     }, 1000);
     return () => clearInterval(t);
-  }, [timers]);
+  }, [timers, startAlarm]);
 
   const zoom = (v) => { const n = Math.round(Math.min(MAX, Math.max(MIN, v)) * 20) / 20; setScale(n); AsyncStorage.setItem('recipe:scale', String(n)).catch(() => {}); };
   // two-finger pinch anywhere on the recipe
@@ -102,14 +120,22 @@ export default function RecipeScreen({ navigation, route }) {
     const label = `${r.title}: ${timerLabel(r.steps[stepIdx].text, stepIdx + 1)}`;
     let notif = null;
     try {
+      if (Platform.OS === 'android') {      // its own loud channel: rings at ALARM volume, long buzz
+        await Notifications.setNotificationChannelAsync('recipe-timer', {
+          name: 'Cooking timers', importance: Notifications.AndroidImportance.MAX, sound: 'default', vibrationPattern: [0, 800, 400, 800, 400, 800, 400, 800],
+          audioAttributes: { usage: Notifications.AndroidAudioUsage.ALARM, contentType: Notifications.AndroidAudioContentType.SONIFICATION },
+          enableVibrate: true, lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+        });
+      }
       notif = await Notifications.scheduleNotificationAsync({
-        content: { title: '⏰ Timer done', body: label, sound: 'default', data: { type: TIMER_TAG, recipeId: id } },
-        trigger: Platform.OS === 'android' ? { seconds: sec, channelId: 'default' } : { seconds: sec },
+        content: { title: '⏰ Timer done', body: label, sound: 'default', priority: 'max', data: { type: TIMER_TAG, recipeId: id } },
+        trigger: Platform.OS === 'android' ? { seconds: sec, channelId: 'recipe-timer' } : { seconds: sec },
       });
     } catch (e) { logError('RecipeScreen timer', e); }
     setTimers((t) => [...t, { key, label: timerLabel(r.steps[stepIdx].text, stepIdx + 1), endsAt: Date.now() + sec * 1000, notif }]);
   };
   const stopTimer = (x) => {
+    if (x.rang) stopAlarm();
     if (x.notif) Notifications.cancelScheduledNotificationAsync(x.notif).catch(() => {});
     setTimers((t) => t.filter((y) => y.key !== x.key));
   };
@@ -196,6 +222,18 @@ export default function RecipeScreen({ navigation, route }) {
       </View>
       <View style={s.awake}><Ionicons name="sunny-outline" size={13} color={colors.textTertiary} /><Text style={s.awakeText}>Screen stays on · text {Math.round(scale * 100)}%{r.offline ? ' · offline copy' : ''}</Text></View>
 
+      <Modal visible={!!ringing} transparent animationType="fade" onRequestClose={stopAlarm}>
+        <View style={s.alarmBack}>
+          <View style={s.alarmCard}>
+            <Text style={s.alarmEmoji}>⏰</Text>
+            <Text style={s.alarmTitle}>Timer done!</Text>
+            <Text style={s.alarmText} numberOfLines={3}>{ringing}</Text>
+            <TouchableOpacity style={s.alarmBtn} onPress={() => { const done = timers.filter((x) => x.rang); stopAlarm(); setTimers((t) => t.filter((y) => !y.rang)); done.forEach((x) => { if (x.notif) Notifications.dismissNotificationAsync(x.notif).catch(() => {}); }); }}>
+              <Text style={s.alarmBtnText}>Stop alarm</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
       {timers.length > 0 && (
         <View style={s.timerBar}>
           {timers.map((x) => {
@@ -409,6 +447,13 @@ const styles = (c, k) => StyleSheet.create({
   aBig: { color: c.text, fontSize: 21, fontWeight: '700' },
   awake: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 16, paddingBottom: 4 },
   awakeText: { color: c.textTertiary, fontSize: 11 },
+  alarmBack: { flex: 1, backgroundColor: 'rgba(0,0,0,0.75)', alignItems: 'center', justifyContent: 'center', padding: 24 },
+  alarmCard: { width: '100%', maxWidth: 420, backgroundColor: c.background, borderRadius: 24, padding: 28, alignItems: 'center', gap: 8 },
+  alarmEmoji: { fontSize: 64 },
+  alarmTitle: { color: c.text, fontSize: 28, fontWeight: '800' },
+  alarmText: { color: c.textSecondary, fontSize: 16, textAlign: 'center', marginBottom: 12 },
+  alarmBtn: { alignSelf: 'stretch', backgroundColor: c.error, borderRadius: 18, paddingVertical: 18, alignItems: 'center' },
+  alarmBtnText: { color: '#fff', fontSize: 20, fontWeight: '800' },
   timerBar: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingHorizontal: 12, paddingBottom: 6 },
   timer: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: c.primary, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6 },
   timerDone: { backgroundColor: c.error },
