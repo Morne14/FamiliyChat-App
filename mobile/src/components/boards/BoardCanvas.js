@@ -154,7 +154,7 @@ export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc
     pts.current.push([x, y]); setLiveStroke(pts.current.slice());
   }, []); // eslint-disable-line
   const dEnd = useCallback(() => {
-    const d = drawRef.current; setLiveStroke(null);
+    const d = drawRef.current; setLiveStroke(null); lastEnd.current = Date.now();
     if (!d) return;
     if (d.mode === 'erase') { if (erased.current.size) latest.current.onEraseEnd?.(); erased.current = new Set(); return; }
     let p = pts.current; pts.current = [];
@@ -167,6 +167,12 @@ export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc
     const pad = sw / 2 + 2, bx = x0 - pad, by = y0 - pad, bw = Math.max(4, x1 - x0 + pad * 2), bh = Math.max(4, y1 - y0 + pad * 2);
     const str = w.map(([x, y]) => `${Math.round((x - bx) * 10) / 10},${Math.round((y - by) * 10) / 10}`).join(' ');
     latest.current.onStroke?.({ x: bx, y: by, w: bw, h: bh, data: { pts: str, vw: Math.round(bw * 10) / 10, vh: Math.round(bh * 10) / 10, color: d.color, sw, ...(d.hl ? { alpha: 0.38 } : {}) } });
+  }, []); // eslint-disable-line
+  const lastEnd = useRef(0);
+  const dDot = useCallback((x, y) => {
+    const d = drawRef.current; if (!d || Date.now() - lastEnd.current < 250) return;
+    if (d.mode === 'erase') { erased.current = new Set(); eraseAt(x, y); latest.current.onEraseEnd?.(); return; }
+    pts.current = [[x, y]]; dEnd();
   }, []); // eslint-disable-line
   const dCancel = useCallback(() => { pts.current = []; setLiveStroke(null); }, []);
 
@@ -185,7 +191,8 @@ export default function BoardCanvas({ items, bg, selectedId, canEdit, tx, ty, sc
         sc.value = s1; tx.value = e.focalX - px * s1; ty.value = e.focalY - py * s1;
         f0.value = { x: e.focalX, y: e.focalY };
       });
-    return draw ? Gesture.Simultaneous(pan, pinch) : Gesture.Simultaneous(pan, pinch, tap);
+    const dot = Gesture.Tap().maxDistance(10).onEnd((e, ok) => { if (ok) runOnJS(dDot)(e.x, e.y); });
+    return draw ? Gesture.Simultaneous(pan, pinch, dot) : Gesture.Simultaneous(pan, pinch, tap);
   }, [tapJS, !!draw]); // eslint-disable-line
 
   const worldStyle = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: sc.value }] }));

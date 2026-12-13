@@ -72,7 +72,7 @@ function ShapeView({ item }) {
   else body = <Rect x={i} y={i} width={Math.max(1, W - sw)} height={Math.max(1, H - sw)} rx={d.kind === 'round' ? Math.min(36, W / 4, H / 4) : 4} stroke={stroke} strokeWidth={sw} fill={fill} />;
   return (
     <View style={{ width: W, height: H }}>
-      <Svg width={W} height={H}>{body}</Svg>
+      <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>{body}</Svg>
       {!!d.text && (
         <View pointerEvents="none" style={{ position: 'absolute', left: W * 0.1, right: W * 0.1, top: 0, bottom: 0, alignItems: 'center', justifyContent: 'center' }}>
           <Text style={{ fontFamily: 'casual', fontSize: d.size || 26, color: d.tcolor || stroke, textAlign: 'center' }}>{d.text}</Text>
@@ -87,7 +87,7 @@ function ArrowView({ item }) {
   const two = d.kind === 'double', arrow = d.kind !== 'line';
   const x0 = two ? hs * 0.8 : sw / 2, x1 = arrow ? W - hs * 0.8 : W - sw / 2;
   return (
-    <Svg width={W} height={H}>
+    <Svg width={W} height={H} viewBox={`0 0 ${W} ${H}`}>
       <Path d={`M${x0} ${y} L${x1} ${y}`} stroke={c} strokeWidth={sw} strokeLinecap="round" />
       {arrow && <Polygon points={`${W - 1},${y} ${W - hs},${y - hs * 0.55} ${W - hs},${y + hs * 0.55}`} fill={c} stroke={c} strokeWidth={1} strokeLinejoin="round" />}
       {two && <Polygon points={`1,${y} ${hs},${y - hs * 0.55} ${hs},${y + hs * 0.55}`} fill={c} stroke={c} strokeWidth={1} strokeLinejoin="round" />}
