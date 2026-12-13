@@ -19,6 +19,7 @@ import Status from './Status';
 import Planner from './Planner';
 import Home from './Home';
 import Cookbook from './Cookbook';
+import Boards from './Boards';
 import { syncTimeZone, setChatOrder, resetChatOrder } from '../api/chat.api';
 
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -47,6 +48,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
   const [showPlanner, setShowPlanner] = useState(false);
   const [showHome, setShowHome] = useState(false);
   const [showCookbook, setShowCookbook] = useState(false);
+  const [showBoards, setShowBoards] = useState(false);
   useEffect(() => { syncTimeZone(); }, []);
   const [menu, setMenu] = useState(null);            // { x, y, conv } context menu for a chat
   const [showArchived, setShowArchived] = useState(false);
@@ -528,6 +530,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
           <div className="sidebar-title" title={me.name}>Chats</div>
           <button className="icon-btn" title="Planner" onClick={() => setShowPlanner(true)}>📅</button>
           <button className="icon-btn" title="Family cookbook" onClick={() => setShowCookbook(true)}>🍳</button>
+          <button className="icon-btn" title="Boards (dreams and whiteboards)" onClick={() => setShowBoards(true)}>🖼️</button>
           {!me.isChild && <button className="icon-btn" title="Home: alarm, cameras, lights" onClick={() => setShowHome(true)}>🏠</button>}
           <button className="icon-btn" title="Status" onClick={() => setShowStatus(true)}>◔</button>
           <button className="icon-btn" title="New chat or group" onClick={() => setShowNew(true)}>＋</button>
@@ -651,6 +654,7 @@ export default function Chat({ me, onSignOut, onMeChange = () => {} }) {
       {showPlanner && <Planner me={me} onClose={() => setShowPlanner(false)} />}
       {showHome && <Home onClose={() => setShowHome(false)} />}
       {showCookbook && <Cookbook onClose={() => setShowCookbook(false)} />}
+      {showBoards && <Boards onClose={() => setShowBoards(false)} />}
       {showStatus && <Status me={me} onClose={() => setShowStatus(false)} />}
 
       {menu && (
