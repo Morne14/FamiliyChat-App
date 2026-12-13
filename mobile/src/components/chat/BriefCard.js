@@ -12,9 +12,9 @@ export default function BriefCard({ brief, width }) {
   return (
     <View style={[s.card, { backgroundColor: colors.background, borderColor: colors.border, width }]}>
       <View style={[s.top, { borderBottomColor: colors.border }]}>
-        <Text style={s.sun}>☀️</Text>
+        <Text style={s.sun}>{b.week ? '📊' : '☀️'}</Text>
         <View style={{ flex: 1 }}>
-          <Text style={[s.hello, { color: colors.text }]}>Good morning, {b.name}</Text>
+          <Text style={[s.hello, { color: colors.text }]}>{b.week ? `Your week, ${b.name}` : `Good morning, ${b.name}`}</Text>
           <Text style={[s.date, { color: colors.textSecondary }]}>{b.date}</Text>
         </View>
       </View>

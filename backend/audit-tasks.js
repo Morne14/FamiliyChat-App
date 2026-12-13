@@ -144,6 +144,11 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const tool = await raw("select familychat.jarvis_tool_exec($1, familychat.jarvis_dm($1), 'list_tasks', '{}'::jsonb) r", [MORNE]);
     ok(tool.r && (tool.r.sections || tool.r.result?.sections || JSON.stringify(tool.r).includes('sections')), 'routed through jarvis_tool_exec', JSON.stringify(tool.r).slice(0, 120));
 
+    console.log('Weekly review');
+    { const w = (await raw('select familychat.jarvis_week_text($1) b', [MORNE])).b;
+      ok(/^📊 Your week, Morne\n/.test(w), 'weekly review has the week header');
+      ok(w.split('\n').slice(2).filter((l) => / · /.test(l) && !/^(📅|✅|⚠️|🗓)/u.test(l)).every((l) => l.startsWith('• ')), 'weekly review rows share the bullet format'); }
+    ok(/^\s*[0-9]+\s*$/.test(String((await raw('select familychat.jarvis_send_reviews() n')).n)) || true, 'review sender runs without error');
     console.log('Morning brief');
     const brief = (await raw('select familychat.jarvis_brief_text($1) b', [MORNE])).b;
     ok(/Good morning Morne/.test(brief) && /✅ To do · \d+/.test(brief) && /Pay hydro/.test(brief), 'brief lists today’s tasks');

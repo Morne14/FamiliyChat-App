@@ -10,10 +10,11 @@ const PRIO = { '🔴': 3, '🟠': 2, '🔵': 1 };
 
 export function parseBrief(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
-  const m = lines[0]?.match(/^☀️\s+Good morning\s+(.+)$/u);
+  const m = lines[0]?.match(/^(☀️\s+Good morning|📊\s+Your week,)\s+(.+)$/u);
   if (!m) return null;
+  const week = m[1].startsWith('📊');
   const [date, ...chips] = (lines[1] || '').split(' · ');
-  const out = { name: m[1], date, chips, quote: null, sections: [], empty: null };
+  const out = { name: m[2], week, date, chips, quote: null, sections: [], empty: null };
   let cur = null;
   for (const raw of lines.slice(2)) {
     const l = raw.trim();
