@@ -173,10 +173,10 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
     <View style={{ flex: 1 }}>
       {header}
       {showViews && (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.views} style={{ flexGrow: 0 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.views} style={{ flexGrow: 0, flexShrink: 0 }}>
           {VIEWS.map(([k, l]) => (
             <TouchableOpacity key={k} style={[s.view, cur === k && s.viewOn]} onPress={() => { if (k.startsWith('list:')) { setView('list'); setListId(k.slice(5)); } else setView(k); setData(null); }}>
-              <Text style={[s.viewText, cur === k && { color: '#fff' }]}>{l}</Text>
+              <Text style={[s.viewText, cur === k && { color: colors.background }]}>{l}</Text>
             </TouchableOpacity>
           ))}
         </ScrollView>
@@ -187,7 +187,12 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
           <View style={s.addBar}>
             <Ionicons name="add-circle" size={24} color={colors.primary} />
             <TextInput style={s.addInput} value={text} onChangeText={setText} placeholder="Add a task… try “call mom fri 6pm !high”" placeholderTextColor={colors.textTertiary}
-              onSubmitEditing={quickAdd} returnKeyType="done" maxLength={400} />
+              onSubmitEditing={quickAdd} returnKeyType="done" blurOnSubmit={false} maxLength={400} />
+            {!!parsed?.title && (
+              <TouchableOpacity onPress={quickAdd} hitSlop={8} accessibilityLabel="Add task" style={{ backgroundColor: colors.primary, borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                <Ionicons name="checkmark" size={18} color={colors.background} /><Text style={{ color: colors.background, fontWeight: '700' }}>Add</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity onPress={more} hitSlop={8} accessibilityLabel="More options"><Ionicons name="options-outline" size={22} color={colors.textSecondary} /></TouchableOpacity>
           </View>
           {parsed && (
@@ -265,7 +270,7 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
 
 const styles = (c) => StyleSheet.create({
   views: { gap: 6, paddingHorizontal: 12, paddingVertical: 8 },
-  view: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 14, borderWidth: 1, borderColor: c.border },
+  view: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 16, borderWidth: 1, borderColor: c.border, backgroundColor: c.surface },
   viewOn: { backgroundColor: c.primary, borderColor: c.primary },
   viewText: { color: c.text, fontSize: 13, fontWeight: '600' },
   addWrap: { paddingHorizontal: 12, paddingBottom: 6 },

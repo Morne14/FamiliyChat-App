@@ -144,7 +144,7 @@ export default function PlannerScreen({ navigation }) {
         <TaskBoard
           view="mine"
           header={
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 4 }} style={{ flexGrow: 0 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6, paddingHorizontal: 12, paddingTop: 4 }} style={{ flexGrow: 0, flexShrink: 0 }}>
               <Text style={[s.itemSub, { alignSelf: 'center' }]}>Lists:</Text>
               {lists.map((l) => (
                 <TouchableOpacity key={l.id} style={s.filter} onPress={() => navigation.navigate('TaskList', { listId: l.id, name: l.name, canEdit: l.canEdit })} accessibilityLabel={`List ${l.name}`}>

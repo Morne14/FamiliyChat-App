@@ -10,6 +10,7 @@ import * as Notifications from 'expo-notifications';
 import { useFonts } from 'expo-font';
 
 import { ThemeProvider, useTheme } from './src/contexts/ThemeContext';
+import ChristmasLayer from './src/components/common/ChristmasLayer';
 import { AuthProvider } from './src/contexts/AuthContext';
 import { SocketProvider } from './src/contexts/SocketContext';
 import RootNavigator from './src/navigation';
@@ -123,6 +124,7 @@ export default function App() {
           <AuthProvider>
             <SocketProvider>
               <RootNavigator />
+              <ChristmasLayer />
               <ThemedStatusBar />
             </SocketProvider>
           </AuthProvider>
