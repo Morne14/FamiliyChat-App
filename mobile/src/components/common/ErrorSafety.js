@@ -42,6 +42,10 @@ export function ErrorReporting() {
   const submit = async () => {
     await reportError({ message: last?.message || 'Manual report', stack: last?.stack, kind: 'manual', auto: false, note });
     setSent(true); setOpen(false); setNote('');
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {      // the "Thanks, sent" bar goes away by itself
+      Animated.timing(fade, { toValue: 0, duration: 300, useNativeDriver: true }).start(() => { setLast(null); setTimeout(() => { timer.current = null; }, 20000); });
+    }, 2500);
   };
   if (!last) return null;
   return (

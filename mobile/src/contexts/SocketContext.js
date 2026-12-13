@@ -310,12 +310,11 @@ export const SocketProvider = ({ children }) => {
       });
 
     } else if (event === 'mark_delivered' && data.messageIds?.length) {
-      supabase
-        .rpc('fc_mark_messages_read', {
-          p_conv_id: data.conversationId || '',
-          p_msg_ids: data.messageIds,
-        })
-        .catch(() => {});
+      // the rpc builder has no .catch() in this supabase-js version (calling it threw "undefined is not a function")
+      Promise.resolve(supabase.rpc('fc_mark_messages_read', {
+        p_conv_id: data.conversationId || '',
+        p_msg_ids: data.messageIds,
+      })).catch(() => {});
 
     } else if (event === 'call_initiate') {
       supabase.channel(`fc-calls-${data.calleeId}`).send({
