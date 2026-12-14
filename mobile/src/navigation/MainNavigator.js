@@ -8,7 +8,6 @@ import { useSocket } from '../contexts/SocketContext';
 import { useChatStore } from '../store';
 import { useAuth } from '../contexts/AuthContext';
 import { sendOptimistic } from '../utils/outbox';
-import { logError } from '../utils/logger';
 
 import ChatsSplitScreen from '../screens/main/ChatsSplitScreen';
 import { withMaxWidth } from '../components/layout/Tablet';
@@ -177,7 +176,6 @@ export default function MainNavigator() {
       clearPendingShare();
       const wasInFront = AppState.currentState === 'active' || Date.now() - fg.current.leftAt < 2500;
       const openChat = useChatStore.getState().activeConversationId;
-      logError('share-decision', new Error(`live=${live} state=${AppState.currentState} wasInFront=${wasInFront} openChat=${openChat} type=${share.type} uris=${(share.uris || []).length}`));
       if (live && wasInFront && sendRef.current(share)) {
         setTimeout(() => { handling = false; }, 1000);
         return;

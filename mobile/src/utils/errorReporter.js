@@ -19,7 +19,7 @@ export const scrub = (s) => String(s == null ? '' : s)
   .replace(/\b[0-9a-f]{32,}\b/gi, '[hex]')
   .slice(0, 8000);
 
-const NOISE = [/^Warning:/, /VirtualizedLists should never be nested/, /Require cycle:/, /new NativeEventEmitter/, /Sending `onAnimatedValueUpdate`/, /^--- App started ---/];
+const NOISE = [/^Warning:/, /VirtualizedLists should never be nested/, /Require cycle:/, /new NativeEventEmitter/, /Sending `onAnimatedValueUpdate`/, /^--- App started ---/, /Network request failed/, /secure storage timed out/];
 export const isNoise = (msg) => NOISE.some((r) => r.test(String(msg).trim()));
 
 const device = () => ({
