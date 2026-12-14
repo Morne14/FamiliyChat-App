@@ -27,6 +27,8 @@ const SCHEMAS: Record<string, { description: string; input_schema: Record<string
   list_reminders: { description: "List this person's upcoming reminders.", input_schema: { type: "object", properties: {} } },
   list_tasks: { description: "This person's tasks grouped like their Today screen: overdue, today, tomorrow, week, later, someday (with ids, due times, priority, steps). view 'all' = whole family, 'done' = recently finished. Use it before planning someone's day or changing a task.",
     input_schema: { type: "object", properties: { view: { type: "string", enum: ["mine", "all", "done"] }, person: { type: "string", description: "first name, to see one person's tasks" } } } },
+  search_tasks: { description: "Find tasks by words in the title, notes or steps (family tasks the person can see). Use when they ask 'where is my task about X' or before editing a task you only know by name. include_done also searches recently finished ones.",
+    input_schema: { type: "object", properties: { query: { type: "string" }, include_done: { type: "boolean" } }, required: ["query"] } },
   create_task: { description: "Add a task. Fill in everything the person said: time, reminders, priority, repeat, who, list. For a vague or big task, add a short checklist of concrete steps.",
     input_schema: { type: "object", properties: { title: { type: "string" }, notes: { type: "string" },
       due_at: { type: "string", description: "ISO 8601. With a time (2026-12-11T09:00:00-05:00) = timed task; a date only (2026-12-11) = all day." },
