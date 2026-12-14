@@ -1,4 +1,5 @@
 import { logError } from '../utils/logger';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
@@ -7,6 +8,12 @@ import { updatePushToken, updateProfile } from '../api/user.api';
 import { useChatStore } from '../store';
 
 const AuthContext = createContext(null);
+
+// Last known profile, so the app can open straight away instead of waiting on two network round trips
+// (session refresh + profile fetch). It is re-checked in the background; no secrets in it.
+const ME_KEY = 'fc_cached_me_v1';
+const saveMe = (u) => { AsyncStorage.setItem(ME_KEY, JSON.stringify(u)).catch(() => {}); };
+const dropMe = () => { AsyncStorage.removeItem(ME_KEY).catch(() => {}); };
 
 export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
@@ -43,12 +50,21 @@ export const AuthProvider = ({ children }) => {
     // App was already running and received a deep link
     const linkSub = Linking.addEventListener('url', ({ url }) => handleDeepLink(url));
 
+    // Open instantly from the cached profile; the real session check below confirms or corrects it
+    let gotSession = false;
+    AsyncStorage.getItem(ME_KEY).then((raw) => {
+      if (gotSession || !raw) return;
+      try { const u = JSON.parse(raw); if (u?.id) { setUser(u); setLoading(false); } } catch { /* ignore a bad cache */ }
+    }).catch(() => {});
+
     // Check existing session on mount
     supabase.auth.getSession().then(({ data: { session } }) => {
+      gotSession = true;
       if (session) {
         fetchProfile(session.user.id, session.user.email);
         registerPushToken();
       } else {
+        setUser(null); dropMe();
         setLoading(false);
       }
     });
@@ -68,7 +84,7 @@ export const AuthProvider = ({ children }) => {
           registerPushToken();
         }, 0);
       } else if (event === 'SIGNED_OUT') {
-        setUser(null);
+        setUser(null); dropMe();
       }
     });
 
@@ -82,12 +98,12 @@ export const AuthProvider = ({ children }) => {
     try {
       const { data, error } = await supabase.rpc('fc_get_me');
       if (error || !data) {
-        setUser({ id, email, name: email?.split('@')[0] || 'User' });
+        setUser((prev) => (prev?.id === id ? prev : { id, email, name: email?.split('@')[0] || 'User' }));
       } else {
-        setUser(data);
+        setUser(data); saveMe(data);
       }
     } catch {
-      setUser({ id, email, name: email?.split('@')[0] || 'User' });
+      setUser((prev) => (prev?.id === id ? prev : { id, email, name: email?.split('@')[0] || 'User' }));
     } finally {
       setLoading(false);
     }
@@ -164,7 +180,7 @@ export const AuthProvider = ({ children }) => {
     try { await updatePushToken(null); } catch (e) { logError('contexts/AuthContext.js:logout-token', e); }
     await supabase.auth.signOut();
     useChatStore.getState().resetAll();
-    setUser(null);
+    setUser(null); dropMe();
   };
 
   // For the "waiting for approval" screen: re-read the profile to see whether an admin has approved us.
