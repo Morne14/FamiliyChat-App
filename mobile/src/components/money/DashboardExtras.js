@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet, Modal, TextInput, Alert, Scro
 import { useTheme } from '../../contexts/ThemeContext';
 import { serif } from '../../theme/fonts';
 import PressScale from '../common/PressScale';
+import { forecastMonthEnd } from './forecast';
 import {
   money, toCents, finSaveRecurring, finDeleteRecurring, finPayRecurring, finSaveGoal, finGoalContribute, finDeleteGoal,
 } from '../../api/finance.api';
@@ -26,13 +27,12 @@ export function computeInsights({ data, extras, ym, now, trend }) {
   const budgeted = data.categories.filter((c) => c.kind === 'EXPENSE' && !c.archived).reduce((a, c) => a + (c.limitCents || 0), 0);
   const base = budgeted > 0 ? budgeted : data.incomeCents;
   const spent = data.expenseCents;
-  const variableSoFar = Math.max(spent - paidBillsCents, 0);
-  // Forecast: with history, expect a typical month (avg of up to 3 earlier months that had spending), never less than what's already
-  // spent + bills due. Imported/lumped data (everything on the 1st) makes day-of-month run-rate meaningless, so it is only the fallback.
+  // Forecast: see forecast.js (typical-month median, shrinking as the month ends; own pace when there's no history)
   const earlier = ((trend && trend.months) || []).filter((m) => m.month < monthKey && m.expenseCents > 0).slice(-3);
-  const typical = earlier.length ? Math.round(earlier.reduce((a, m) => a + m.expenseCents, 0) / earlier.length) : null;
-  const runRate = Math.round(spent + unpaidCents + (variableSoFar / Math.max(day, 1)) * Math.max(daysLeft - 1, 0));
-  const forecast = isThisMonth ? (typical !== null ? Math.max(spent + unpaidCents, typical) : runRate) : spent;
+  const billsTotalCents = bills.reduce((x, r) => x + r.amountCents, 0);
+  const forecast = isThisMonth
+    ? forecastMonthEnd({ spent, unpaidCents, billsTotalCents, paidBillsCents, earlierExpenses: earlier.map((m) => m.expenseCents), day, daysInMonth, daysLeft })
+    : spent;
   const safePerDay = isThisMonth && base > 0 && daysLeft > 0 ? Math.round((base - spent - unpaidCents) / daysLeft) : null;
   return { isThisMonth, monthKey, daysLeft, unpaid, unpaidCents, base, budgeted, forecast, safePerDay };
 }
