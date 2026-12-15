@@ -286,8 +286,8 @@ export const jarvisSaveAlertSettings = async ({ alerts, kinds, quietFrom, quietT
 // Jarvis phase 2: the person's own Google account (Gmail read-only + Calendar)
 export const googleStatus = async () => rpc('fc_google_status');
 export const googleConnectStart = async () => rpc('fc_google_connect_start');
-export const googleSetScan = async (on) => rpc('fc_google_set_scan', { p_on: !!on });
-export const googleDisconnect = async () => rpc('fc_google_disconnect');
+export const googleSetScan = async (on, email) => rpc('fc_google_set_scan', { p_on: !!on, ...(email ? { p_email: email } : {}) });
+export const googleDisconnect = async (email) => rpc('fc_google_disconnect', email ? { p_email: email } : {});
 export const jarvisDeleteMemory = async (id) => rpc('fc_jarvis_delete_memory', { p_id: id ?? null });
 export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });

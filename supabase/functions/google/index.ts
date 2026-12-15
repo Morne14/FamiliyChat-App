@@ -70,7 +70,7 @@ async function start(url: URL) {
   const { data: user } = await db.rpc("google_oauth_check", { p_state: state });
   if (!user) return text("This link has expired. Go back to FamilyChat and tap Connect again.", 400);
   const q = new URLSearchParams({ client_id: clientId(), redirect_uri: redirectUri(), response_type: "code", scope: SCOPES.join(" "),
-    access_type: "offline", prompt: "consent", include_granted_scopes: "true", state });
+    access_type: "offline", prompt: "select_account consent", include_granted_scopes: "true", state });
   return new Response(null, { status: 302, headers: { Location: `https://accounts.google.com/o/oauth2/v2/auth?${q}`, "Cache-Control": "no-store" } });
 }
 
@@ -108,9 +108,15 @@ const SUGGEST_TOOL = {
 };
 
 async function scanUser(userId: string) {
-  const { data: acct } = await db.rpc("google_account", { p_user: userId });
-  if (!acct || acct.status !== "ok" || !acct.gmailScan || !canReadMail(acct.scopes ?? [])) return;
-  if (acct.overBudget) return;
+  const { data: all } = await db.rpc("google_accounts", { p_user: userId });
+  const accts = ((all ?? []) as any[]).filter((a) => a.status === "ok" && a.gmailScan && canReadMail(a.scopes ?? []) && !a.overBudget);
+  for (const acct of accts) {      // each connected account is checked on its own; one failing never stops the others
+    try { await scanAccount(userId, acct, ((all ?? []) as any[]).length > 1); }
+    catch (e) { if (!(e instanceof GoogleExpired)) console.error("gmail scan", userId, String(e)); }
+  }
+}
+
+async function scanAccount(userId: string, acct: any, several: boolean) {
   const token = await accessToken(db, userId, acct);
   const list = await gmailList(token, "in:inbox newer_than:2d -category:promotions -category:social -in:chats", 30);
   const { data: unseen } = await db.rpc("google_mail_unseen", { p_user: userId, p_ids: list.map((m) => m.id) });
@@ -125,7 +131,7 @@ async function scanUser(userId: string) {
   });
   const u: any = res.usage;
   const items = ((res.content.find((b: any) => b.type === "tool_use") as any)?.input?.items ?? [])
-    .map((it: any) => { const m = metas.find((x) => x.id === it.id); return m && { ...it, from: m.from.replace(/\s*<[^>]+>/, ""), subject: m.subject, thread: m.threadId }; })
+    .map((it: any) => { const m = metas.find((x) => x.id === it.id); return m && { ...it, title: several ? `${it.title} (${acct.email})` : it.title, from: m.from.replace(/\s*<[^>]+>/, ""), subject: m.subject, thread: m.threadId }; })
     .filter(Boolean);
   const cost = Math.round(u.input_tokens * PRICE_IN + u.output_tokens * PRICE_OUT);
   await db.rpc("google_mail_suggest", { p_user: userId, p_seen: metas.map((m) => m.id), p_items: items, p_model: FAST, p_in: u.input_tokens, p_out: u.output_tokens, p_cost: cost });
@@ -142,7 +148,8 @@ async function scan() {
 async function exec(body: any) {
   const { user, conv, tool, input } = body ?? {};
   if (!["google_create_event", "gmail_send", "gmail_trash"].includes(tool) || typeof user !== "string") return;
-  const { data: acct } = await db.rpc("google_account", { p_user: user });
+  const wanted = typeof input?.account === "string" && input.account.trim() ? input.account.trim() : null;
+  const { data: acct } = await db.rpc("google_account", { p_user: user, p_email: wanted });
   let msg: string;
   try {
     const token = await accessToken(db, user, acct);

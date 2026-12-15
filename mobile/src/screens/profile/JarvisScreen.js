@@ -66,11 +66,11 @@ export default function JarvisScreen({ navigation }) {
     catch (e) { Alert.alert('Google', e.message || 'Could not open Google'); }
     setGBusy(false);
   };
-  const askConnect = () => Alert.alert('Connect Google',
-    'Google will show a warning that FamilyChat isn’t verified (it’s our private family app). Tap Advanced → Go to FamilyChat, then tick every box.\n\nJarvis reads your mail to suggest tasks, writes replies and drafts, and tidies your inbox when you ask. Nothing is sent or binned until you tap Approve on it, and he never deletes mail for good. Nobody else in the family can see your mail.',
+  const askConnect = (another) => Alert.alert(another ? 'Add another Google account' : 'Connect Google',
+    (another ? 'Google will ask which account to use: pick the extra one (or “Use another account”). ' : '') + 'Google will show a warning that FamilyChat isn’t verified (it’s our private family app). Tap Advanced → Go to FamilyChat, then tick every box.\n\nJarvis reads your mail to suggest tasks, writes replies and drafts, and tidies your inbox when you ask. Nothing is sent or binned until you tap Approve on it, and he never deletes mail for good. Nobody else in the family can see your mail.',
     [{ text: 'Cancel' }, { text: 'Continue', onPress: connectGoogle }]);
-  const disconnectGoogle = () => Alert.alert('Disconnect Google?', 'Jarvis stops reading your mail and calendar, and Google is told to cancel his access.', [{ text: 'Cancel' }, {
-    text: 'Disconnect', style: 'destructive', onPress: async () => { try { setG(await googleDisconnect()); } catch (e) { Alert.alert('Google', e.message || 'Try again.'); } },
+  const disconnectGoogle = (email) => Alert.alert(email ? `Remove ${email}?` : 'Disconnect Google?', 'Jarvis stops reading that mail and calendar, and Google is told to cancel his access.', [{ text: 'Cancel' }, {
+    text: email ? 'Remove' : 'Disconnect', style: 'destructive', onPress: async () => { try { setG(await googleDisconnect(email)); } catch (e) { Alert.alert('Google', e.message || 'Try again.'); } },
   }]);
   const setScan = async (v) => { setG((x) => ({ ...x, gmailScan: v })); try { setG(await googleSetScan(v)); } catch (e) { Alert.alert('Couldn’t save', e.message || 'Try again.'); load(); } };
 
@@ -182,29 +182,42 @@ export default function JarvisScreen({ navigation }) {
                 <Text style={s.label}>Connect your Google account</Text>
                 <Text style={s.sub}>Jarvis checks Gmail for bills, appointments and school notes and suggests tasks, finds free time and adds events to your Google Calendar. Only you see your mail.</Text>
               </View>
-              <TouchableOpacity style={s.smallBtn} onPress={askConnect} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Connect Google">
+              <TouchableOpacity style={s.smallBtn} onPress={() => askConnect(false)} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Connect Google">
                 <Text style={s.primaryText}>{gBusy ? '…' : 'Connect'}</Text>
               </TouchableOpacity>
             </View>
           ) : <>
-            <View style={s.row}>
-              <Ionicons name="logo-google" size={18} color={g.needsReconnect ? (colors.warning || '#d98200') : colors.primary} />
-              <View style={{ flex: 1, marginLeft: 8 }}>
-                <Text style={s.label}>{g.email}</Text>
-                <Text style={[s.sub, g.needsReconnect && { color: colors.warning || '#d98200' }]}>
-                  {g.needsReconnect ? 'Google stopped letting Jarvis in. Reconnect to fix it.' : [g.gmail && (g.canAct ? 'Gmail (read, reply, tidy)' : 'Gmail (read-only)'), g.calendar && 'Calendar'].filter(Boolean).join(' · ') || 'Nothing allowed'}
-                </Text>
+            {(g.accounts?.length ? g.accounts : [g]).map((a) => (
+              <View key={a.email} style={s.row}>
+                <Ionicons name="logo-google" size={18} color={a.needsReconnect ? (colors.warning || '#d98200') : colors.primary} />
+                <View style={{ flex: 1, marginLeft: 8 }}>
+                  <Text style={s.label}>{a.email}</Text>
+                  <Text style={[s.sub, a.needsReconnect && { color: colors.warning || '#d98200' }]}>
+                    {a.needsReconnect ? 'Google stopped letting Jarvis in. Reconnect to fix it.' : [a.gmail && (a.canAct ? 'Gmail (read, reply, tidy)' : 'Gmail (read-only)'), a.calendar && 'Calendar'].filter(Boolean).join(' · ') || 'Nothing allowed'}
+                  </Text>
+                </View>
+                {(a.needsReconnect || !a.gmail || !a.calendar || !a.canAct) && (
+                  <TouchableOpacity style={s.smallBtn} onPress={() => askConnect(false)} disabled={gBusy} accessibilityRole="button" accessibilityLabel={`Reconnect ${a.email}`}>
+                    <Text style={s.primaryText}>{!a.needsReconnect && a.gmail && !a.canAct ? 'Allow replies' : 'Reconnect'}</Text>
+                  </TouchableOpacity>
+                )}
+                {(g.accounts?.length || 0) > 1 && (
+                  <TouchableOpacity onPress={() => disconnectGoogle(a.email)} style={{ marginLeft: 10, padding: 6 }} accessibilityRole="button" accessibilityLabel={`Remove ${a.email}`}>
+                    <Ionicons name="close-circle-outline" size={22} color={colors.error} />
+                  </TouchableOpacity>
+                )}
               </View>
-              {(g.needsReconnect || !g.gmail || !g.calendar || !g.canAct) && (
-                <TouchableOpacity style={s.smallBtn} onPress={askConnect} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Reconnect Google">
-                  <Text style={s.primaryText}>{!g.needsReconnect && g.gmail && !g.canAct ? 'Allow replies' : 'Reconnect'}</Text>
-                </TouchableOpacity>
-              )}
-            </View>
+            ))}
+            {(g.accounts?.length || 1) < (g.maxAccounts || 4) && (
+              <TouchableOpacity style={s.row} onPress={() => askConnect(true)} disabled={gBusy} accessibilityRole="button" accessibilityLabel="Add another Google account">
+                <Ionicons name="add-circle-outline" size={20} color={colors.primary} />
+                <Text style={[s.label, { marginLeft: 8, color: colors.primary }]}>Add another Google account</Text>
+              </TouchableOpacity>
+            )}
             {g.gmail && <Row label="Check my mail for things to do" sub={`At 8:00, 12:00 and 17:00 Jarvis sends one list of up to 4 things to do from new mail; Approve each, or tap ✏️ to tell him what else to do. About 1¢ a day.${g.lastScanAt ? ` Last check: ${fmtWhen(g.lastScanAt)}.` : ''}`}
-              value={g.gmailScan} onChange={setScan} />}
-            <TouchableOpacity style={s.row} onPress={disconnectGoogle} accessibilityRole="button">
-              <Text style={[s.label, { color: colors.error }]}>Disconnect Google</Text>
+              value={(g.accounts?.length ? g.accounts.some((a) => a.gmailScan) : g.gmailScan)} onChange={setScan} />}
+            <TouchableOpacity style={s.row} onPress={() => disconnectGoogle()} accessibilityRole="button">
+              <Text style={[s.label, { color: colors.error }]}>{(g.accounts?.length || 0) > 1 ? 'Disconnect all Google accounts' : 'Disconnect Google'}</Text>
             </TouchableOpacity>
           </>}
         </View>

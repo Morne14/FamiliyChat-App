@@ -36,19 +36,20 @@ export class GoogleExpired extends Error {}
 const cache = new Map<string, { token: string; until: number }>();
 // deno-lint-ignore no-explicit-any
 export async function accessToken(db: any, userId: string, acct?: any): Promise<string> {
-  const c = cache.get(userId);
-  if (c && c.until > Date.now()) return c.token;
   acct ??= (await db.rpc("google_account", { p_user: userId })).data;
   if (!acct) throw new GoogleExpired("not connected");
+  const key = `${userId}:${String(acct.email).toLowerCase()}`;   // one token per connected account
+  const c = cache.get(key);
+  if (c && c.until > Date.now()) return c.token;
   if (acct.status !== "ok") throw new GoogleExpired("needs reconnecting");
   const res = await fetch("https://oauth2.googleapis.com/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ client_id: env("GOOGLE_CLIENT_ID"), client_secret: env("GOOGLE_CLIENT_SECRET"), refresh_token: await dec(acct.tokenEnc), grant_type: "refresh_token" }) });
   const j = await res.json().catch(() => ({}));
   if (!res.ok) {
-    if (j.error === "invalid_grant" || j.error === "unauthorized_client") { await db.rpc("google_mark_expired", { p_user: userId }); throw new GoogleExpired("needs reconnecting"); }
+    if (j.error === "invalid_grant" || j.error === "unauthorized_client") { await db.rpc("google_mark_expired", { p_user: userId, p_email: acct.email }); throw new GoogleExpired("needs reconnecting"); }
     throw new Error(`Google token error ${res.status} ${j.error ?? ""}`);
   }
-  cache.set(userId, { token: j.access_token, until: Date.now() + (Number(j.expires_in ?? 3600) - 120) * 1000 });
+  cache.set(key, { token: j.access_token, until: Date.now() + (Number(j.expires_in ?? 3600) - 120) * 1000 });
   return j.access_token;
 }
 
