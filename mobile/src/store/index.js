@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 // Chats the person arranged themselves (sortOrder 1, 2, 3 ...) stay in that order; chats not arranged yet (new ones) sit above them, newest first
 export const byChatOrder = (a, b) => {
@@ -148,3 +149,25 @@ export const useCallStore = create((set) => ({
   setActiveCall: (call) => set({ activeCall: call }),
   clearCall: () => set({ activeCall: null }),
 }));
+
+// Chat list cache: the list opens instantly from the last copy on the phone while the fresh one loads.
+// Emptied on logout (resetAll empties the list, which removes the copy).
+const CONV_KEY = 'fc_cached_convs_v1';
+export const hydrateConversations = async () => {
+  try {
+    const raw = await AsyncStorage.getItem(CONV_KEY);
+    if (!raw || useChatStore.getState().conversations.length) return;
+    const list = JSON.parse(raw);
+    if (Array.isArray(list) && list.length) useChatStore.setState({ conversations: list });
+  } catch { /* a bad cache is just ignored */ }
+};
+let saveTimer = null;
+useChatStore.subscribe((state, prev) => {
+  if (state.conversations === prev.conversations) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    const list = useChatStore.getState().conversations;
+    if (list.length) AsyncStorage.setItem(CONV_KEY, JSON.stringify(list)).catch(() => {});
+    else AsyncStorage.removeItem(CONV_KEY).catch(() => {});
+  }, 1500);
+});

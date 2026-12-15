@@ -5,7 +5,7 @@ import * as Linking from 'expo-linking';
 import * as Notifications from 'expo-notifications';
 import { supabase } from '../lib/supabase';
 import { updatePushToken, updateProfile } from '../api/user.api';
-import { useChatStore } from '../store';
+import { useChatStore, hydrateConversations } from '../store';
 
 const AuthContext = createContext(null);
 
@@ -52,6 +52,7 @@ export const AuthProvider = ({ children }) => {
 
     // Open instantly from the cached profile; the real session check below confirms or corrects it
     let gotSession = false;
+    hydrateConversations();
     AsyncStorage.getItem(ME_KEY).then((raw) => {
       if (gotSession || !raw) return;
       try { const u = JSON.parse(raw); if (u?.id) { setUser(u); setLoading(false); } } catch { /* ignore a bad cache */ }

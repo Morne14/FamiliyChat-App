@@ -31,13 +31,10 @@ const readSecure = async (key) => {
   if (n == null) return null;
   const count = parseInt(n, 10);
   if (!Number.isFinite(count) || count < 1 || count > 50) return null;
-  let out = '';
-  for (let i = 0; i < count; i += 1) {
-    const part = await SecureStore.getItemAsync(`${k}.${i}`);
-    if (part == null) return null; // incomplete write: treat as signed out rather than hand back a broken session
-    out += part;
-  }
-  return out;
+  // all pieces at once: each keystore read is slow on some phones, so one after another added up at every launch
+  const parts = await Promise.all(Array.from({ length: count }, (_, i) => SecureStore.getItemAsync(`${k}.${i}`)));
+  if (parts.some((p) => p == null)) return null; // incomplete write: treat as signed out rather than hand back a broken session
+  return parts.join('');
 };
 
 const writeSecure = async (key, value) => {

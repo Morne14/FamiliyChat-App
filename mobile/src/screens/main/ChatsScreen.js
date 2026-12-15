@@ -166,7 +166,7 @@ export default function ChatsScreen({ navigation, selectedId }) {
         />
       </View>
 
-      {loading ? (
+      {loading && conversations.length === 0 ? (
         <ActivityIndicator style={{ marginTop: 40 }} color={colors.primary} />
       ) : filtered.length === 0 ? (
         <View style={s.empty}>
