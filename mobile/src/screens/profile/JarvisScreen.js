@@ -3,11 +3,14 @@ import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Switch, TextInput
 import { Ionicons } from '@expo/vector-icons';
 import { useFocusEffect } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import * as ImagePicker from 'expo-image-picker';
+import Avatar from '../../components/common/Avatar';
+import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
   jarvisGetSettings, jarvisSaveSettings, jarvisAlertSettings, jarvisSaveAlertSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisOpenChat, jarvisUsage,
-  googleStatus, googleConnectStart, googleSetScan, googleDisconnect,
+  googleStatus, googleConnectStart, googleSetScan, googleDisconnect, jarvisGetAvatar, jarvisSetAvatar,
 } from '../../api/chat.api';
 
 const TOOL_NAMES = {
@@ -34,6 +37,17 @@ const ALERT_KINDS = [
 export default function JarvisScreen({ navigation }) {
   const { colors } = useTheme();
   const s = styles(colors);
+  const { user: me } = useAuth();
+  const [pic, setPic] = useState(null);
+  useEffect(() => { jarvisGetAvatar().then(setPic).catch(() => {}); }, []);
+  const changePic = async () => {
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: true, aspect: [1, 1], quality: 0.8 });
+      if (r.canceled) return;
+      await jarvisSetAvatar(r.assets[0]);
+      setPic(await jarvisGetAvatar());
+    } catch (e) { logError('screens/profile/JarvisScreen.js:pic', e); Alert.alert('Couldn’t change the picture', e?.message || 'Try again.'); }
+  };
   const [st, setSt] = useState(null);
   const [mem, setMem] = useState([]);
   const [usage, setUsage] = useState(null);
@@ -131,7 +145,8 @@ export default function JarvisScreen({ navigation }) {
     <ScrollView style={s.root} contentContainerStyle={{ padding: 16, paddingBottom: 40 }}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}>
       <View style={s.hero}>
-        <Text style={s.heroIcon}>✨</Text>
+        {pic ? <Avatar uri={pic} name="Jarvis" size={90} /> : <Text style={s.heroIcon}>✨</Text>}
+        {me?.role === 'ADMIN' && <TouchableOpacity onPress={changePic}><Text style={{ color: colors.primary, fontWeight: '600', marginTop: 4 }}>{pic ? 'Change Jarvis’s picture' : 'Add a picture for Jarvis'}</Text></TouchableOpacity>}
         <Text style={s.heroTitle}>Jarvis</Text>
         <Text style={s.sub}>Your family assistant. Message it directly, say @jarvis in any chat, or long-press a message and tap Ask Jarvis.</Text>
         {!st.brainReady && <Text style={[s.sub, { color: colors.warning || '#d98200', marginTop: 8 }]}>Not switched on yet. Reminders and the morning brief already work.</Text>}

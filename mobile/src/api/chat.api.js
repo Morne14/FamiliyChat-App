@@ -318,3 +318,11 @@ export const homeAlertPhoto = async (id) => {
   if (error) throw error;
   return data;
 };
+
+// Jarvis's profile picture: everyone reads it, an admin picks it (uploaded into the admin's own avatar folder)
+export const jarvisGetAvatar = async () => rpc('fc_jarvis_avatar');
+export const jarvisSetAvatar = async (asset) => {
+  const uid = (await supabase.auth.getUser()).data.user.id;
+  const url = await uploadFile('familychat-avatars', `${uid}/jarvis-${Date.now()}.jpg`, asset.uri, 'image/jpeg');
+  return rpc('fc_admin_set_jarvis_avatar', { p_url: url });
+};
