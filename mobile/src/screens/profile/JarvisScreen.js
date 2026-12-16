@@ -21,6 +21,7 @@ const TOOL_NAMES = {
   google_create_event: 'Add Google Calendar events (asks first)', gmail_send: 'Send email and replies (asks first)',
   gmail_draft: 'Save Gmail drafts', gmail_tidy: 'Archive, label and star mail', gmail_trash: 'Move mail to the Bin (asks first)',
   playbook_save: 'Learn how you like tasks done (playbooks)', waiting_add: 'Track replies you are waiting for and nudge you',
+  gmail_voice: 'Learn how you write from your sent mail',
 };
 const LEVEL = { owner: 'Owner', adult: 'Adult', child: 'Child' };
 const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
