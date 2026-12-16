@@ -2,12 +2,13 @@
 //   GET  /google/start?state=…     browser: sends the person to Google's consent screen (state from fc_google_connect_start)
 //   GET  /google/callback          browser: Google sends them back here; we save their encrypted access
 //   POST /google/scan              database cron (x-jarvis-secret): check due people's new mail, suggest tasks
+//   POST /google/waiting           database cron (x-jarvis-secret): for "waiting on" items that are due, look for a reply in Gmail (no AI), then nudge or close
 //   POST /google/exec              database, after Approve (x-jarvis-secret): calendar event, send an email, or move mail to the Bin
 //   POST /google/revoke            database, on disconnect (x-jarvis-secret): cancel the access at Google
 // Secrets: GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ANTHROPIC_API_KEY, JARVIS_WEBHOOK_SECRET (+ SUPABASE_* automatic).
 import Anthropic from "npm:@anthropic-ai/sdk@0.71.0";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
-import { SCOPES, SCOPE_GMAIL_MODIFY, accessToken, calCreate, canReadMail, clientId, configured, dec, enc, fmtLocal, gmailList, gmailMeta, gmailSend, gmailTrash, GoogleExpired, redirectUri } from "../_shared/google.ts";
+import { SCOPES, SCOPE_GMAIL_MODIFY, accessToken, calCreate, canReadMail, clientId, configured, dec, enc, fmtLocal, gmailList, gmailMeta, gmailSend, gmailTrash, GoogleExpired, redirectUri, waitingQuery } from "../_shared/google.ts";
 
 const FAST = "claude-haiku-5-5";
 const PRICE_IN = 0.10, PRICE_OUT = 0.50;   // USD per million tokens (same as the jarvis function)
@@ -145,6 +146,32 @@ async function scan() {
   }
 }
 
+// "Waiting on" check: for each due item, did that person write back since the ask? Found: close it quietly. Not found: nudge (the database sends it).
+async function waitingUser(userId: string) {
+  const { data: items } = await db.rpc("waiting_due_items", { p_user: userId });
+  const { data: all } = await db.rpc("google_accounts", { p_user: userId });
+  const accts = ((all ?? []) as any[]).filter((a) => a.status === "ok" && canReadMail(a.scopes ?? []));
+  for (const it of (items ?? []) as any[]) {
+    let replied = false, checked = false, subject: string | null = null;
+    for (const a of accts) {
+      try {
+        const token = await accessToken(db, userId, a);
+        const hits = await gmailList(token, waitingQuery(it), 3);
+        checked = true;
+        if (hits.length) { replied = true; subject = (await gmailMeta(token, hits[0].id).catch(() => null))?.subject ?? null; break; }
+      } catch (e) { if (!(e instanceof GoogleExpired)) console.error("waiting check", userId, String(e)); }
+    }
+    await db.rpc("waiting_result", { p_id: it.id, p_replied: replied, p_checked: checked, p_subject: subject });
+  }
+}
+
+async function waiting() {
+  const { data: users } = await db.rpc("waiting_due_users");
+  for (const u of users ?? []) {
+    try { await waitingUser(u); } catch (e) { console.error("waiting", u, String(e)); }
+  }
+}
+
 async function exec(body: any) {
   const { user, conv, tool, input } = body ?? {};
   if (!["google_create_event", "gmail_send", "gmail_trash"].includes(tool) || typeof user !== "string") return;
@@ -184,7 +211,7 @@ Deno.serve(async (req) => {
     if (req.method === "GET" && route === "callback") return await callback(url);
     if (req.method !== "POST" || req.headers.get("x-jarvis-secret") !== Deno.env.get("JARVIS_WEBHOOK_SECRET")) return text("no", 401);
     const body = await req.json().catch(() => ({}));
-    const work = route === "scan" ? scan() : route === "exec" ? exec(body) : route === "revoke" ? revoke(body) : null;
+    const work = route === "scan" ? scan() : route === "waiting" ? waiting() : route === "exec" ? exec(body) : route === "revoke" ? revoke(body) : null;
     if (!work) return text("unknown", 404);
     // @ts-ignore EdgeRuntime is provided by Supabase: answer the database at once, keep working
     EdgeRuntime.waitUntil(work.catch((e: unknown) => console.error(route, String(e))));

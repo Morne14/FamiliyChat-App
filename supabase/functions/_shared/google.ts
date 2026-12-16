@@ -82,6 +82,13 @@ export async function gmailList(token: string, q: string, max = 10): Promise<{ i
   return j.messages ?? [];
 }
 const header = (m: any, n: string) => (m.payload?.headers ?? []).find((h: any) => h.name.toLowerCase() === n.toLowerCase())?.value ?? "";
+// "Has this person replied since I asked?": mail FROM them (their address, else their name) that arrived after the ask. No AI involved.
+export function waitingQuery(it: { who: string; whoEmail?: string | null; sinceAt: string }): string {
+  const since = Math.floor(new Date(it.sinceAt).getTime() / 1000);
+  const clean = (s: string) => String(s ?? "").replace(/["\\(){}<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  const from = it.whoEmail && /^[^\s@"<>,;(){}]+@[^\s@"<>,;(){}]+$/.test(it.whoEmail) ? `from:${it.whoEmail}` : `from:"${clean(it.who)}"`;
+  return `${from} after:${Number.isFinite(since) && since > 0 ? since : 0} -in:sent -in:trash -in:spam`;
+}
 export async function gmailMeta(token: string, id: string) {
   const m = await gget(token, `${GM}/messages/${encodeURIComponent(id)}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`);
   return { id: m.id, threadId: m.threadId, from: header(m, "From").slice(0, 120), subject: header(m, "Subject").slice(0, 200),

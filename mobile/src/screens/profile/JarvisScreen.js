@@ -9,7 +9,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
-  jarvisGetSettings, jarvisSaveSettings, jarvisAlertSettings, jarvisSaveAlertSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisOpenChat, jarvisUsage,
+  jarvisGetSettings, jarvisSaveSettings, jarvisAlertSettings, jarvisSaveAlertSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisPlaybooks, jarvisDeletePlaybook, jarvisWaiting, jarvisCloseWaiting, jarvisOpenChat, jarvisUsage,
   googleStatus, googleConnectStart, googleSetScan, googleDisconnect, jarvisGetAvatar, jarvisSetAvatar,
 } from '../../api/chat.api';
 
@@ -20,6 +20,7 @@ const TOOL_NAMES = {
   home_status: 'Home security', gmail_search: 'Read your Gmail (once connected)', find_free_time: 'Find free time in your Google Calendar',
   google_create_event: 'Add Google Calendar events (asks first)', gmail_send: 'Send email and replies (asks first)',
   gmail_draft: 'Save Gmail drafts', gmail_tidy: 'Archive, label and star mail', gmail_trash: 'Move mail to the Bin (asks first)',
+  playbook_save: 'Learn how you like tasks done (playbooks)', waiting_add: 'Track replies you are waiting for and nudge you',
 };
 const LEVEL = { owner: 'Owner', adult: 'Adult', child: 'Child' };
 const fmtWhen = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
@@ -58,6 +59,8 @@ export default function JarvisScreen({ navigation }) {
   const [times, setTimes] = useState({});
   const [g, setG] = useState(null);                // Google account status
   const [gBusy, setGBusy] = useState(false);
+  const [pb, setPb] = useState([]);              // playbooks
+  const [wt, setWt] = useState([]);              // waiting on
 
   const load = useCallback(async () => {
     try {
@@ -65,6 +68,8 @@ export default function JarvisScreen({ navigation }) {
       setSt(a); setMem(m || []); setBriefTime(a.briefTime);
       if (a.level === 'owner') jarvisUsage().then(setUsage).catch(() => {});
       googleStatus().then(setG).catch(() => {});
+      jarvisPlaybooks().then((x) => setPb(x || [])).catch(() => {});
+      jarvisWaiting().then((x) => setWt(x || [])).catch(() => {});
       jarvisAlertSettings().then((x) => { setAl(x); setTimes({ quietFrom: x.quietFrom, quietTo: x.quietTo, eveningTime: x.eveningTime }); }).catch(() => {});
     } catch (e) { logError('screens/profile/JarvisScreen.js', e); Alert.alert('Couldn’t load Jarvis', e.message || 'Try again.'); }
     setRefreshing(false);
@@ -120,6 +125,13 @@ export default function JarvisScreen({ navigation }) {
   }]);
   const forgetAll = () => Alert.alert('Forget everything?', 'Jarvis will forget every fact it has saved about you. This can’t be undone.', [{ text: 'Cancel' }, {
     text: 'Forget all', style: 'destructive', onPress: async () => { await jarvisDeleteMemory(null).catch(() => {}); setMem([]); },
+  }]);
+  const openPlaybook = (p) => Alert.alert(p.name + (p.scope === 'family' ? ' (family)' : ''), `${p.whenToUse}\n\n${p.steps}`, [
+    { text: 'Close' },
+    ...(p.canDelete ? [{ text: 'Delete', style: 'destructive', onPress: async () => { await jarvisDeletePlaybook(p.id).catch(() => {}); setPb((x) => x.filter((y) => y.id !== p.id)); } }] : []),
+  ]);
+  const stopWaiting = (w) => Alert.alert(`Waiting on ${w.who}`, `${w.topic}\n\nStop tracking this?`, [{ text: 'Keep' }, {
+    text: 'Stop tracking', onPress: async () => { await jarvisCloseWaiting(w.id).catch(() => {}); setWt((x) => x.map((y) => (y.id === w.id ? { ...y, status: 'closed', note: 'Closed by you' } : y))); },
   }]);
   const cancelReminder = async (r) => {
     await jarvisDeleteReminder(r.id).catch(() => {});
@@ -270,6 +282,38 @@ export default function JarvisScreen({ navigation }) {
           </TouchableOpacity>
         ))}
       </View>
+
+      {st?.level !== 'child' && (
+        <>
+          <Text style={s.section}>Playbooks ({pb.length})</Text>
+          <View style={s.card}>
+            {pb.length === 0 && <Text style={s.empty}>None yet. Tell Jarvis “from now on, when I ask for the weekly report, do it like this…” and he saves it as a playbook.</Text>}
+            {pb.map((p) => (
+              <TouchableOpacity key={p.id} style={s.row} onPress={() => openPlaybook(p)}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.label}>{p.name}{p.scope === 'family' ? '  ·  family' : ''}</Text>
+                  <Text style={s.sub}>{p.whenToUse}</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={18} color={colors.textSecondary} />
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={s.section}>Waiting on ({wt.filter((w) => w.status === 'open').length})</Text>
+          <View style={s.card}>
+            {wt.length === 0 && <Text style={s.empty}>Nothing. Tell Jarvis “I'm waiting on Dave for the invoice, chase Friday” and he checks your inbox that day and only nudges you if there's no reply.</Text>}
+            {wt.map((w) => (
+              <TouchableOpacity key={w.id} style={s.row} disabled={w.status !== 'open'} onPress={() => stopWaiting(w)}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.label}>{w.who} · {w.topic}</Text>
+                  <Text style={s.sub}>{w.status === 'open' ? `Checks ${new Date(w.checkAfter).toLocaleDateString()}${w.nudges ? ` · ${w.nudges} nudge${w.nudges > 1 ? 's' : ''} sent` : ''}` : w.status === 'replied' ? '✅ ' + (w.note || 'Reply found') : (w.note || 'Closed')}</Text>
+                </View>
+                {w.status === 'open' && <Ionicons name="close-circle-outline" size={18} color={colors.textSecondary} />}
+              </TouchableOpacity>
+            ))}
+          </View>
+        </>
+      )}
 
       {usage && (
         <>

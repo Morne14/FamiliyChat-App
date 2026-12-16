@@ -289,6 +289,11 @@ export const googleConnectStart = async () => rpc('fc_google_connect_start');
 export const googleSetScan = async (on, email) => rpc('fc_google_set_scan', { p_on: !!on, ...(email ? { p_email: email } : {}) });
 export const googleDisconnect = async (email) => rpc('fc_google_disconnect', email ? { p_email: email } : {});
 export const jarvisDeleteMemory = async (id) => rpc('fc_jarvis_delete_memory', { p_id: id ?? null });
+// playbooks (Jarvis's own skills) and "waiting on" (jarvis-work.sql)
+export const jarvisPlaybooks = async () => rpc('fc_jarvis_playbooks');
+export const jarvisDeletePlaybook = async (id) => rpc('fc_jarvis_playbook_delete', { p_id: id });
+export const jarvisWaiting = async () => rpc('fc_jarvis_waiting');
+export const jarvisCloseWaiting = async (id) => rpc('fc_jarvis_waiting_close', { p_id: id });
 export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
