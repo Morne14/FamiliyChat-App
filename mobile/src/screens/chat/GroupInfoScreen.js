@@ -48,6 +48,7 @@ export default function GroupInfoScreen({ navigation, route }) {
       setBusy(true);
       await jarvisSetAvatar(r.assets[0]);
       await load();
+      Alert.alert('Picture updated ✓', 'Jarvis’s new picture is saved.');
     } catch (e) {
       logError('screens/chat/GroupInfoScreen.js:jarvis-pic', e);
       Alert.alert('Couldn’t change the picture', e?.message || 'Something went wrong. Please try again.');
@@ -184,6 +185,7 @@ export default function GroupInfoScreen({ navigation, route }) {
               )}
             </TouchableOpacity>
           )}
+          {canSetJarvisPic && <Text style={{ color: colors.textSecondary || '#888', fontSize: 12, marginTop: 6, textAlign: 'center' }}>Tap the picture to change it. It saves as soon as you confirm the crop.</Text>}
           <Text style={s.groupName}>{isGroup ? conv.name : other?.name}</Text>
           <Text style={s.memberCount}>
             {isGroup ? `Group · ${participants.length} members` : (other?.about || '')}

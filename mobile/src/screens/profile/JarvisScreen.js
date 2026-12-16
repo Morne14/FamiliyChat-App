@@ -46,6 +46,7 @@ export default function JarvisScreen({ navigation }) {
       if (r.canceled) return;
       await jarvisSetAvatar(r.assets[0]);
       setPic(await jarvisGetAvatar());
+      Alert.alert('Picture updated ✓', 'Jarvis’s new picture is saved.');
     } catch (e) { logError('screens/profile/JarvisScreen.js:pic', e); Alert.alert('Couldn’t change the picture', e?.message || 'Try again.'); }
   };
   const [st, setSt] = useState(null);
