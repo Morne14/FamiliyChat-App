@@ -268,7 +268,7 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
               )}
               {notice && <NoticeCard n={notice} width={Math.min(Dimensions.get('window').width * 0.78, 420)} />}
               {sysLine && <SystemLine text={sysLine} />}
-              {brief && <BriefCard brief={brief} width={Math.min(Dimensions.get('window').width * 0.78, 420)} />}
+              {brief && <BriefCard brief={brief} createdAt={message.createdAt} width={Math.min(Dimensions.get('window').width * 0.78, 420)} />}
               {!brief && message.type === 'TEXT' && message.format !== 'html' && jarvisParts?.segments.length > 0 && (
                 // the email digest: each item with its own Approve / ✏️ right under it
                 <>
