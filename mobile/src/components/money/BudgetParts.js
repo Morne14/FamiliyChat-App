@@ -268,6 +268,47 @@ export function ActivityTab({ s, colors, data, cur, catById, now, onOpen, TxnRow
 // ---------------- add / edit a transaction: keypad, quick dates, repeat-recent ----------------
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '0', '⌫'];
+
+// A month grid to pick any date (works in the current app build: no native date picker needed). Sunday first.
+const CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function CalendarPick({ colors, value, onPick }) {
+  const [view, setView] = useState({ y: value.getFullYear(), m: value.getMonth() });
+  const first = new Date(view.y, view.m, 1).getDay();
+  const count = new Date(view.y, view.m + 1, 0).getDate();
+  const cells = [...Array(first).fill(null), ...Array.from({ length: count }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push(null);
+  const shift = (n) => setView((v) => { const d = new Date(v.y, v.m + n, 1); return { y: d.getFullYear(), m: d.getMonth() }; });
+  const now = new Date();
+  const same = (d, a) => d.getFullYear() === view.y && d.getMonth() === view.m && d.getDate() === a;
+  return (
+    <View style={{ marginVertical: 6 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
+        <TouchableOpacity onPress={() => shift(-1)} style={{ padding: 8 }} accessibilityLabel="Previous month"><Ionicons name="chevron-back" size={20} color={colors.text} /></TouchableOpacity>
+        <Text style={{ color: colors.text, fontWeight: '600', fontSize: 15 }}>{CAL_MONTHS[view.m]} {view.y}</Text>
+        <TouchableOpacity onPress={() => shift(1)} style={{ padding: 8 }} accessibilityLabel="Next month"><Ionicons name="chevron-forward" size={20} color={colors.text} /></TouchableOpacity>
+      </View>
+      <View style={{ flexDirection: 'row' }}>
+        {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d, i) => <Text key={i} style={{ width: '14.285%', textAlign: 'center', color: colors.textTertiary, fontSize: 12, paddingBottom: 4 }}>{d}</Text>)}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
+        {cells.map((a, i) => {
+          const picked = a && same(value, a);
+          const isToday = a && same(now, a);
+          return (
+            <View key={i} style={{ width: '14.285%', alignItems: 'center', paddingVertical: 2 }}>
+              {a ? (
+                <TouchableOpacity onPress={() => onPick(new Date(view.y, view.m, a, 12))} accessibilityLabel={`${CAL_MONTHS[view.m]} ${a}`}
+                  style={{ width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: picked ? colors.primary : 'transparent', borderWidth: isToday && !picked ? 1 : 0, borderColor: colors.primary }}>
+                  <Text style={{ color: picked ? colors.background : colors.text, fontSize: 15 }}>{a}</Text>
+                </TouchableOpacity>
+              ) : <View style={{ width: 36, height: 36 }} />}
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
 export function AddSheet({ s, colors, budget, data, initial, onClose, onSaved, cur }) {
   const t = initial.txn;
   const [kind, setKind] = useState(t?.kind || 'EXPENSE');
@@ -277,6 +318,7 @@ export function AddSheet({ s, colors, budget, data, initial, onClose, onSaved, c
   const [day, setDay] = useState(t ? new Date(`${t.occurredOn}T12:00:00`) : new Date());
   const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false);
+  const [picking, setPicking] = useState(false);
   const cats = data.categories.filter((c) => c.kind === kind && !c.archived);
   const cents = toCents(amount);
   const catById = Object.fromEntries(data.categories.map((c) => [c.id, c]));
@@ -350,13 +392,18 @@ export function AddSheet({ s, colors, budget, data, initial, onClose, onSaved, c
               <TouchableOpacity key={n} style={[s.chip, dIso === v && s.chipOn]} onPress={() => setDay(new Date(`${v}T12:00:00`))}><Text style={[s.chipText, dIso === v && { color: colors.background }]}>{n}</Text></TouchableOpacity>
             ))}
             <TouchableOpacity onPress={() => shiftDay(-1)} style={s.iconBtn}><Ionicons name="chevron-back" size={18} color={colors.text} /></TouchableOpacity>
-            <Text style={[s.dayText, { marginHorizontal: 8, fontSize: 14 }]}>{day.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</Text>
+            <TouchableOpacity onPress={() => { setPicking((p) => !p); }} accessibilityLabel="Pick a date" style={{ flexDirection: 'row', alignItems: 'center', marginHorizontal: 6 }}>
+              <Ionicons name="calendar-outline" size={16} color={colors.primary} />
+              <Text style={[s.dayText, { marginLeft: 4, fontSize: 14, color: colors.primary }]}>{day.toLocaleDateString(undefined, day.getFullYear() === new Date().getFullYear() ? { month: 'short', day: 'numeric' } : { year: 'numeric', month: 'short', day: 'numeric' })}</Text>
+            </TouchableOpacity>
             <TouchableOpacity onPress={() => shiftDay(1)} style={s.iconBtn}><Ionicons name="chevron-forward" size={18} color={colors.text} /></TouchableOpacity>
           </View>
 
+          {picking && <CalendarPick colors={colors} value={day} onPick={(d) => { setDay(d); setPicking(false); }} />}
+
           <TextInput style={s.input} value={note} onChangeText={setNote} placeholder="Note (optional)" placeholderTextColor={colors.textTertiary} maxLength={300} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} />
 
-          {!typing && (
+          {!typing && !picking && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
               {KEYS.map((k) => (
                 <TouchableOpacity key={k} onPress={() => press(k)} onLongPress={() => k === '⌫' && setAmount('')} style={{ width: '33.33%', paddingVertical: 12, alignItems: 'center' }} accessibilityLabel={k === '⌫' ? 'Backspace' : `Key ${k}`}>

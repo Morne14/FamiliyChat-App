@@ -6,7 +6,8 @@ import {
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useAuth } from '../../contexts/AuthContext';
-import { getConversation, removeMember, setGroupAdmin, deleteConversation } from '../../api/chat.api';
+import { getConversation, removeMember, setGroupAdmin, deleteConversation, jarvisSetAvatar } from '../../api/chat.api';
+import * as ImagePicker from 'expo-image-picker';
 import Avatar from '../../components/common/Avatar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -37,6 +38,21 @@ export default function GroupInfoScreen({ navigation, route }) {
   const me = participants.find((p) => p.userId === user?.id);
   const isAdmin = isGroup && me?.role === 'ADMIN';
   const other = !isGroup ? participants.find((p) => p.userId !== user?.id)?.user : null;
+
+  // An admin can give Jarvis his profile picture by tapping it here
+  const canSetJarvisPic = !isGroup && participants.some((p) => p.userId === 'jarvis') && user?.role === 'ADMIN';
+  const changeJarvisPic = async () => {
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ImagePicker.MediaTypeOptions.Images, allowsEditing: true, aspect: [1, 1], quality: 0.8 });
+      if (r.canceled) return;
+      setBusy(true);
+      await jarvisSetAvatar(r.assets[0]);
+      await load();
+    } catch (e) {
+      logError('screens/chat/GroupInfoScreen.js:jarvis-pic', e);
+      Alert.alert('Couldn’t change the picture', e?.message || 'Something went wrong. Please try again.');
+    } finally { setBusy(false); }
+  };
 
   // Admins first, then alphabetical — "You" is just a label, not a position
   const sorted = [...participants].sort((a, b) => {
@@ -159,7 +175,14 @@ export default function GroupInfoScreen({ navigation, route }) {
               )}
             </TouchableOpacity>
           ) : (
-            <Avatar uri={other?.avatar} name={other?.name} size={80} />
+            <TouchableOpacity disabled={!canSetJarvisPic} activeOpacity={0.8} onPress={changeJarvisPic} accessibilityLabel={canSetJarvisPic ? 'Change Jarvis’s picture' : undefined}>
+              <Avatar uri={other?.avatar} name={other?.name} size={80} />
+              {canSetJarvisPic && (
+                <View style={s.photoBadge}>
+                  <Ionicons name="camera" size={14} color="#fff" />
+                </View>
+              )}
+            </TouchableOpacity>
           )}
           <Text style={s.groupName}>{isGroup ? conv.name : other?.name}</Text>
           <Text style={s.memberCount}>
