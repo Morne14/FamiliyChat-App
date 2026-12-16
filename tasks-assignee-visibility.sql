@@ -1,0 +1,5 @@
+-- A task assigned to someone must be visible to that person even when it sits in a PRIVATE list (owner-only otherwise).
+-- Jarvis put "Take your tablets" in a private list and assigned it to Chanel: saved fine, but she could never see it.
+-- Applied by patching each live function: the "(l.scope = 'FAMILY' OR l.ownerId = me)" check also passes for the assignee.
+-- Functions: fc_tasks_view, fc_task_reminders, fc_task_set_done, fc_task_check, fc_my_tasks, fc_cal_list,
+-- fc_tasks_clear_overdue, jarvis_alerts_for (see tasks-assignee-visibility.js for the exact replace).

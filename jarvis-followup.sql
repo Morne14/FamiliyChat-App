@@ -1,0 +1,5 @@
+-- Jarvis follow-ups in group chats without repeating @jarvis.
+-- Answers a plain TEXT message when (a) it is a reply to one of Jarvis's messages, or
+-- (b) Jarvis's reply to this same person is the latest message in the chat and is under 10 minutes old
+--     (nobody else has spoken in between). Everything else still needs @jarvis.
+-- Applied by patching familychat.jarvis_route in place: after the '@jarvis' mention branch, add the follow-up branch.
