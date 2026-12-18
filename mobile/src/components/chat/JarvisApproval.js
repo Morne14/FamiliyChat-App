@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { jarvisDecide, jarvisNote, jarvisActionStatus } from '../../api/chat.api';
+import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisEmailPreview } from '../../api/chat.api';
+import EmailPreview from './EmailPreview';
 
 const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work' };
 
@@ -21,6 +22,9 @@ export default function JarvisApproval({ actionId, canNote }) {
     jarvisActionStatus(actionId).then((v) => { if (v && v !== 'pending') { known.set(actionId, v); if (on) setStatus(v); } }).catch(() => {});
     return () => { on = false; };
   }, [actionId]);
+  const [email, setEmail] = useState(null);
+  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap) setEmail(p); }).catch(() => {});
+  useEffect(() => { if (!known.has(actionId)) loadEmail(); }, [actionId]);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const [noted, setNoted] = useState(false);
@@ -41,6 +45,7 @@ export default function JarvisApproval({ actionId, canNote }) {
   if (status) return <Text style={[st.result, { color: colors.textSecondary }]}>{status === 'other' ? 'Only the person who asked can approve this' : DONE_TEXT[status] || status}</Text>;
   return (
     <View>
+      {email && email.status === 'pending' && <EmailPreview actionId={actionId} preview={email} onChanged={loadEmail} />}
       <View style={st.row}>
         {busy ? <ActivityIndicator color={colors.primary} /> : (
           <>

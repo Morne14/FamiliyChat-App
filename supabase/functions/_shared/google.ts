@@ -210,8 +210,46 @@ export async function replyInfo(token: string, id: string) {
   return { threadId: m.threadId as string, to: header(m, "Reply-To") || header(m, "From"), subject: /^re:/i.test(subj) ? subj : `Re: ${subj}`,
     messageId: header(m, "Message-ID"), references: [header(m, "References"), header(m, "Message-ID")].filter(Boolean).join(" ") };
 }
-// input: {to, cc, subject, body, reply_to_id} (to/subject filled from the email when replying)
+// ---------- meeting recap: fixed layout, Jarvis only fills the slots ----------
+const esc = (s: unknown) => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const OWNER_TAGS = [["#E6F1FB", "#0C447C"], ["#EEEDFE", "#3C3489"], ["#E1F5EE", "#085041"], ["#FBEAF0", "#72243E"], ["#FAEEDA", "#633806"]];
+function dueTag(due: unknown, now: Date): [string, string, string] {
+  const t = String(due ?? "").trim();
+  const m = t.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return [t || "No date", "#F3F4F6", "#374151"];
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  const days = Math.round((+d - Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())) / 86400000);
+  const label = d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  return days <= 2 ? [label, "#FCEBEB", "#791F1F"] : days <= 7 ? [label, "#FAEEDA", "#633806"] : [label, "#EAF3DE", "#27500A"];
+}
+const list = (v: unknown, n = 30) => (Array.isArray(v) ? v : []).map((x) => oneLine(x, 300)).filter(Boolean).slice(0, n);
+// recap: {title, when, attendees, summary, decisions[], actions[{text, owner, due: YYYY-MM-DD}], questions[], next_meeting, from_name}. Pure: tested.
+export function renderRecap(r: any, now = new Date()): { html: string; text: string } {
+  const title = oneLine(r?.title, 120) || "Meeting recap", when = oneLine(r?.when, 160), att = oneLine(Array.isArray(r?.attendees) ? r.attendees.join(", ") : r?.attendees, 200);
+  const summary = oneLine(r?.summary, 600), decisions = list(r?.decisions), questions = list(r?.questions), next = oneLine(r?.next_meeting, 120) || "Not set", from = oneLine(r?.from_name, 60);
+  const actions = (Array.isArray(r?.actions) ? r.actions : []).slice(0, 30).map((a: any) => ({ text: oneLine(a?.text, 300), owner: oneLine(a?.owner, 40) || "Unassigned", due: a?.due })).filter((a: any) => a.text);
+  const owners: string[] = []; for (const a of actions) if (!owners.includes(a.owner)) owners.push(a.owner);
+  const th = (s: string) => `<div style="font-size:12px;font-weight:bold;color:#1E3A5F;letter-spacing:1px;padding-bottom:6px;">${s}</div>`;
+  const sec = (inner: string) => `<tr><td style="padding:16px 24px 8px;font-family:Arial,Helvetica,sans-serif;color:#1F2937;">${inner}</td></tr>`;
+  const rows = actions.map((a: any) => {
+    const [oc, ot] = OWNER_TAGS[owners.indexOf(a.owner) % OWNER_TAGS.length]; const [dl, db, dt] = dueTag(a.due, now);
+    return `<tr><td style="padding:10px;border-bottom:1px solid #E5E7EB;font-size:14px;">${esc(a.text)}</td><td style="padding:10px;border-bottom:1px solid #E5E7EB;"><span style="background:${oc};color:${ot};padding:3px 8px;font-size:12px;font-weight:bold;">${esc(a.owner)}</span></td><td style="padding:10px;border-bottom:1px solid #E5E7EB;"><span style="background:${db};color:${dt};padding:3px 8px;font-size:12px;font-weight:bold;">${esc(dl)}</span></td></tr>`;
+  }).join("");
+  const html = `<table role="presentation" width="600" align="center" cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:600px;max-width:100%;background:#FFFFFF;font-family:Arial,Helvetica,sans-serif;color:#1F2937;">`
+    + `<tr><td style="background:#1E3A5F;padding:20px 24px;"><div style="font-size:12px;color:#B5D4F4;letter-spacing:1px;">MEETING RECAP</div><div style="font-size:22px;font-weight:bold;color:#FFFFFF;padding-top:4px;">${esc(title)}</div>${when || att ? `<div style="font-size:13px;color:#B5D4F4;padding-top:6px;">${esc([when, att && "Attendees: " + att].filter(Boolean).join(" · "))}</div>` : ""}</td></tr>`
+    + (summary ? sec(th("SUMMARY") + `<div style="font-size:15px;line-height:22px;">${esc(summary)}</div>`) : "")
+    + sec(th("DECISIONS") + (decisions.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;line-height:21px;">${decisions.map((d) => `<tr><td width="22" valign="top" style="color:#0F6E56;font-weight:bold;">&#10003;</td><td style="padding-bottom:4px;">${esc(d)}</td></tr>`).join("")}</table>` : `<div style="font-size:14px;">None</div>`))
+    + sec(th(`ACTIONS (${actions.length})`) + (actions.length ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr style="background:#F3F4F6;"><td style="padding:8px 10px;font-weight:bold;font-size:12px;color:#4B5563;">ACTION</td><td width="90" style="padding:8px 10px;font-weight:bold;font-size:12px;color:#4B5563;">OWNER</td><td width="90" style="padding:8px 10px;font-weight:bold;font-size:12px;color:#4B5563;">DUE</td></tr>${rows}</table>` : `<div style="font-size:14px;">None</div>`))
+    + sec(th("OPEN QUESTIONS") + (questions.length ? questions.map((q) => `<div style="font-size:14px;line-height:21px;">&bull; ${esc(q)}</div>`).join("") : `<div style="font-size:14px;">None</div>`))
+    + `<tr><td style="padding:16px 24px 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td style="background:#F3F4F6;padding:12px 14px;font-size:14px;font-family:Arial,Helvetica,sans-serif;color:#1F2937;"><b>Next meeting:</b> ${esc(next)}</td></tr></table></td></tr>`
+    + `<tr><td style="background:#F3F4F6;padding:12px 24px;font-size:12px;color:#6B7280;font-family:Arial,Helvetica,sans-serif;">Reply to this email with any corrections.${from ? " " + esc(from) : ""}</td></tr></table>`;
+  const text = [`MEETING RECAP: ${title}`, [when, att && "Attendees: " + att].filter(Boolean).join(" · "), "", summary && `Summary: ${summary}`, "", "Decisions:", ...(decisions.length ? decisions.map((d) => `- ${d}`) : ["- None"]), "",
+    `Actions (${actions.length}):`, ...(actions.length ? actions.map((a: any) => `- ${a.text} | ${a.owner} | ${dueTag(a.due, now)[0]}`) : ["- None"]), "", "Open questions:", ...(questions.length ? questions.map((q) => `- ${q}`) : ["- None"]), "", `Next meeting: ${next}`, "", "Reply to this email with any corrections." + (from ? " " + from : "")].filter((x) => x !== undefined && x !== false && x !== null).join("\n");
+  return { html, text };
+}
+// input: {to, cc, subject, body, html, recap, reply_to_id} (to/subject filled from the email when replying). A recap fills the layout and the plain text.
 export async function composeMail(token: string, input: any) {
+  if (input.recap && typeof input.recap === "object") { const rr = renderRecap(input.recap); input = { ...input, html: rr.html, body: rr.text }; }   // the recap is the source: edits to it always win over any older html/body
   const body = String(input.body ?? "").trim();
   if (!body) throw new Error("The email needs some text");
   if (body.length > 20000) throw new Error("That email is too long");

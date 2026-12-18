@@ -301,6 +301,8 @@ export const jarvisActionStatus = async (actionId) => rpc('fc_jarvis_action_stat
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
 export const jarvisUsage = async () => rpc('fc_jarvis_usage');
 // ✏️ on a suggestion: tell Jarvis what else to do (goes into the Jarvis chat as your own message)
+export const jarvisEmailPreview = async (actionId) => rpc('fc_jarvis_email_preview', { p_action_id: actionId });
+export const jarvisEmailEdit = async (actionId, edit) => rpc('fc_jarvis_email_edit', { p_action_id: actionId, p_edit: edit });
 export const jarvisNote = async (actionId, note) => rpc('fc_jarvis_note', { p_action_id: actionId, p_note: note });
 // Jarvis puts [[jarvis-action:ID]] at the end of a reply that needs Approve. Split it out for display.
 export const splitJarvisMarkers = (text) => {
