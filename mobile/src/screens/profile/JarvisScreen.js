@@ -34,6 +34,10 @@ const ALERT_KINDS = [
   ['no_dinner', 'Dinner', 'At 4pm if tomorrow has no dinner on the meal plan'],
   ['budget', 'Budget', 'When a category passes 90% or 100% this month'],
   ['evening', 'Evening preview', 'Tomorrow’s calendar, tasks and dinner'],
+  ['meeting_prep', 'Before meetings', '30 min ahead, with related tasks and what you’re waiting on'],
+  ['meeting_after', 'After meetings', 'Asks for your actions and turns them into tasks'],
+  ['due_today', '2pm check', 'Only if something due today is still open'],
+  ['wrap_up', '5pm wrap-up', 'What got done and what is still open. These four are weekdays only'],
 ];
 
 export default function JarvisScreen({ navigation }) {
@@ -182,7 +186,7 @@ export default function JarvisScreen({ navigation }) {
       {al && !al.child && <>
         <Text style={s.section}>Jarvis messages you first</Text>
         <View style={s.card}>
-          <Row label="Alerts" sub={`Jarvis tells you when something needs you. At most 5 a day${al.alerts ? ` (${al.today} so far today)` : ''}, never in quiet hours. No AI cost.`}
+          <Row label="Alerts" sub={`Jarvis tells you when something needs you. At most 10 a day${al.alerts ? ` (${al.today} so far today)` : ''}, never in quiet hours. No AI cost.`}
             value={al.alerts} onChange={(v) => saveAl({ alerts: v })} />
           {al.alerts && <>
             {ALERT_KINDS.map(([k, label, sub]) => <Row key={k} label={label} sub={sub} value={al.kinds.includes(k)} onChange={() => toggleKind(k)} />)}
