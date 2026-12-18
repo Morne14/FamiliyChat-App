@@ -293,6 +293,7 @@ export const jarvisDeleteMemory = async (id) => rpc('fc_jarvis_delete_memory', {
 export const jarvisPlaybooks = async () => rpc('fc_jarvis_playbooks');
 export const jarvisDeletePlaybook = async (id) => rpc('fc_jarvis_playbook_delete', { p_id: id });
 export const jarvisWaiting = async () => rpc('fc_jarvis_waiting');
+export const jarvisBrief = async (conversationId) => rpc('fc_jarvis_brief', { p_conversation_id: conversationId });
 export const jarvisCloseWaiting = async (id) => rpc('fc_jarvis_waiting_close', { p_id: id });
 export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });

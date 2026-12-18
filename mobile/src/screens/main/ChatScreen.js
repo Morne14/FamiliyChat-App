@@ -12,6 +12,7 @@ import { useChatStore } from '../../store';
 import { getMessages, markRead, getConversation, getPinnedMessages, unpinMessage, getScheduledMessages } from '../../api/chat.api';
 import MessageBubble from '../../components/chat/MessageBubble';
 import MessageInput from '../../components/chat/MessageInput';
+import PinnedBrief from '../../components/chat/PinnedBrief';
 import Avatar from '../../components/common/Avatar';
 import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -348,6 +349,7 @@ export default function ChatScreen({ navigation, route, embedded, onClose }) {
         </TouchableOpacity>
       )}
       <ScheduledListSheet visible={showScheduled} items={scheduled} onClose={() => setShowScheduled(false)} onChanged={() => { loadScheduled(); }} />
+      {otherUser?.isBot && <PinnedBrief conversationId={conversationId} newestId={newestId} />}
 
       <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'} keyboardVerticalOffset={0}>
         <View style={[s.chatBg, { flex: 1 }]}>
