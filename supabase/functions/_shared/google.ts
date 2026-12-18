@@ -178,12 +178,29 @@ export function addressList(v: unknown): string[] {
   if (parts.length > 10) throw new Error("At most 10 addresses");
   return parts;
 }
-// a plain-text email (RFC 2822), base64url for the Gmail API. Pure: tested in test-google-helpers.
-export function buildMime(m: { to: string[]; cc?: string[]; subject: string; body: string; inReplyTo?: string; references?: string }): string {
+// HTML for an email, made safe: no scripts, frames, forms, remote images (trackers), event handlers or javascript: links. Pure: tested.
+export function cleanHtml(v: unknown): string {
+  let h = String(v ?? "").trim();
+  if (!h) return "";
+  h = h.replace(/<!--[\s\S]*?-->/g, "").replace(/<(script|style|iframe|object|embed|form|svg|math)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<\/?(script|style|iframe|object|embed|form|svg|math|link|meta|base|img|input|button|video|audio|source)\b[^>]*>/gi, "")
+    .replace(/\s+on\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/\s(href|src)\s*=\s*("\s*(javascript|data|vbscript):[^"]*"|'\s*(javascript|data|vbscript):[^']*')/gi, "");
+  return h.slice(0, 40000);
+}
+// an email (RFC 2822), base64url for the Gmail API. Plain text, or plain text + HTML (the plain part is the fallback). Pure: tested in test-google-helpers.
+export function buildMime(m: { to: string[]; cc?: string[]; subject: string; body: string; html?: string; inReplyTo?: string; references?: string }): string {
+  const b64 = (s: string) => (utf8b64(s.replace(/\r?\n/g, "\r\n")).match(/.{1,76}/g) ?? []).join("\r\n");
+  const html = cleanHtml(m.html);
+  const bnd = "=_fc_" + crypto.randomUUID().replace(/-/g, "");
+  const top = html ? `multipart/alternative; boundary="${bnd}"` : "text/plain; charset=UTF-8";
   const lines = [`To: ${m.to.join(", ")}`, ...(m.cc?.length ? [`Cc: ${m.cc.join(", ")}`] : []), `Subject: ${encHeader(oneLine(m.subject, 250))}`,
     ...(m.inReplyTo ? [`In-Reply-To: ${oneLine(m.inReplyTo, 500)}`, `References: ${oneLine(m.references || m.inReplyTo, 2000)}`] : []),
-    "MIME-Version: 1.0", "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "",
-    (utf8b64(String(m.body ?? "").replace(/\r?\n/g, "\r\n")).match(/.{1,76}/g) ?? []).join("\r\n")];
+    "MIME-Version: 1.0", `Content-Type: ${top}`, ...(html ? [] : ["Content-Transfer-Encoding: base64"]), "",
+    ...(html
+      ? [`--${bnd}`, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(String(m.body ?? "")),
+         `--${bnd}`, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", b64(html), `--${bnd}--`]
+      : [b64(String(m.body ?? ""))])];
   return utf8b64(lines.join("\r\n")).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 // what a reply to this email needs: who to, "Re:" subject, thread and the headers that keep it in the conversation
@@ -203,7 +220,8 @@ export async function composeMail(token: string, input: any) {
   if (!to.length) throw new Error("Who is it to?");
   const cc = addressList(input.cc);
   const subject = oneLine(input.subject || r?.subject || "", 250);
-  return { to, cc, subject, body, threadId: r?.threadId, raw: buildMime({ to, cc, subject, body, inReplyTo: r?.messageId, references: r?.references }) };
+  const html = cleanHtml(input.html);
+  return { to, cc, subject, body, html: html || undefined, threadId: r?.threadId, raw: buildMime({ to, cc, subject, body, html, inReplyTo: r?.messageId, references: r?.references }) };
 }
 export async function gmailSend(token: string, input: any) {
   const m = await composeMail(token, input);
