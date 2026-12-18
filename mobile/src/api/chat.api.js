@@ -297,6 +297,7 @@ export const jarvisBrief = async (conversationId) => rpc('fc_jarvis_brief', { p_
 export const jarvisCloseWaiting = async (id) => rpc('fc_jarvis_waiting_close', { p_id: id });
 export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
+export const jarvisActionStatus = async (actionId) => rpc('fc_jarvis_action_status', { p_action_id: actionId });
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
 export const jarvisUsage = async () => rpc('fc_jarvis_usage');
 // ✏️ on a suggestion: tell Jarvis what else to do (goes into the Jarvis chat as your own message)
@@ -309,7 +310,9 @@ export const splitJarvisMarkers = (text) => {
     .replace(/\[\[jarvis-photo:([0-9a-f-]{36})\]\]/gi, (_, id) => { photos.push(id); return ''; }).trim();
   // a list with several Approve buttons (the email digest): keep each button under its own item
   const segments = [];
-  if (actions.length > 1) {
+  // ...and once something is written under a button (the result of Approve), keep that text below it
+  const followed = /\[\[jarvis-action:[0-9a-f-]{36}\]\]\s*[^\s[]/i.test(String(text || ''));
+  if (actions.length > 1 || followed) {
     String(text || '').replace(/\[\[jarvis-photo:[0-9a-f-]{36}\]\]/gi, '').split(/(\[\[jarvis-action:[0-9a-f-]{36}\]\])/i).forEach((p) => {
       const m = p.match(/^\[\[jarvis-action:([0-9a-f-]{36})\]\]$/i);
       if (m) segments.push({ action: m[1] });

@@ -1,9 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { jarvisDecide, jarvisNote } from '../../api/chat.api';
+import { jarvisDecide, jarvisNote, jarvisActionStatus } from '../../api/chat.api';
 
 const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work' };
+
+// Decided requests, so a redrawn bubble shows the outcome at once; the server is asked as well (after a restart).
+const known = new Map();
 
 // Approve / Cancel under a Jarvis reply that wants to do something (e.g. add a calendar event, send an email).
 // Only the person who asked can decide; the server checks that and the time limit.
@@ -11,13 +14,19 @@ const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expi
 export default function JarvisApproval({ actionId, canNote }) {
   const { colors } = useTheme();
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState(null);
+  const [status, setStatus] = useState(() => known.get(actionId) || null);
+  useEffect(() => {
+    if (known.has(actionId)) return undefined;
+    let on = true;
+    jarvisActionStatus(actionId).then((v) => { if (v && v !== 'pending') { known.set(actionId, v); if (on) setStatus(v); } }).catch(() => {});
+    return () => { on = false; };
+  }, [actionId]);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
   const [noted, setNoted] = useState(false);
   const decide = async (approve) => {
     setBusy(true);
-    try { const r = await jarvisDecide(actionId, approve); setStatus(r?.status || 'done'); }
+    try { const r = await jarvisDecide(actionId, approve); const v = r?.status || 'done'; known.set(actionId, v); setStatus(v); }
     catch (e) { setStatus(/not found/i.test(e.message) ? 'other' : 'failed'); }
     finally { setBusy(false); }
   };
