@@ -10,7 +10,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { logError } from '../../utils/logger';
 import {
   jarvisGetSettings, jarvisSaveSettings, jarvisAlertSettings, jarvisSaveAlertSettings, jarvisMemories, jarvisDeleteMemory, jarvisDeleteReminder, jarvisPlaybooks, jarvisDeletePlaybook, jarvisWaiting, jarvisCloseWaiting, jarvisOpenChat, jarvisUsage,
-  googleStatus, googleConnectStart, googleSetScan, googleDisconnect, jarvisGetAvatar, jarvisSetAvatar,
+  googleStatus, googleConnectStart, otterStatus, otterConnectStart, otterDisconnect, googleSetScan, googleDisconnect, jarvisGetAvatar, jarvisSetAvatar,
 } from '../../api/chat.api';
 
 const TOOL_NAMES = {
@@ -64,6 +64,7 @@ export default function JarvisScreen({ navigation }) {
   const [times, setTimes] = useState({});
   const [g, setG] = useState(null);                // Google account status
   const [gBusy, setGBusy] = useState(false);
+  const [ot, setOt] = useState(null);              // Otter connection status
   const [pb, setPb] = useState([]);              // playbooks
   const [wt, setWt] = useState([]);              // waiting on
 
@@ -73,6 +74,7 @@ export default function JarvisScreen({ navigation }) {
       setSt(a); setMem(m || []); setBriefTime(a.briefTime);
       if (a.level === 'owner') jarvisUsage().then(setUsage).catch(() => {});
       googleStatus().then(setG).catch(() => {});
+      otterStatus().then(setOt).catch(() => {});
       jarvisPlaybooks().then((x) => setPb(x || [])).catch(() => {});
       jarvisWaiting().then((x) => setWt(x || [])).catch(() => {});
       jarvisAlertSettings().then((x) => { setAl(x); setTimes({ quietFrom: x.quietFrom, quietTo: x.quietTo, eveningTime: x.eveningTime }); }).catch(() => {});
@@ -82,7 +84,7 @@ export default function JarvisScreen({ navigation }) {
   useFocusEffect(useCallback(() => { load(); }, [load]));
   // coming back from the browser after connecting Google: refresh
   useEffect(() => {
-    const sub = AppState.addEventListener('change', (x) => { if (x === 'active') googleStatus().then(setG).catch(() => {}); });
+    const sub = AppState.addEventListener('change', (x) => { if (x === 'active') { googleStatus().then(setG).catch(() => {}); otterStatus().then(setOt).catch(() => {}); } });
     return () => sub.remove();
   }, []);
   const connectGoogle = async () => {
@@ -91,6 +93,12 @@ export default function JarvisScreen({ navigation }) {
     catch (e) { Alert.alert('Google', e.message || 'Could not open Google'); }
     setGBusy(false);
   };
+  const connectOtter = () => Alert.alert('Connect Otter',
+    'Otter will ask you to sign in and allow FamilyChat to READ your meetings (it can’t change or delete anything). Jarvis then drafts a recap email in your chat after each new meeting, and can answer questions about your meetings. You can disconnect any time.',
+    [{ text: 'Cancel' }, { text: 'Continue', onPress: async () => { try { await Linking.openURL(await otterConnectStart()); } catch (e) { Alert.alert('Otter', e.message || 'Could not open Otter'); } } }]);
+  const disconnectOtter = () => Alert.alert('Disconnect Otter?', 'Jarvis stops reading your meetings and the saved access is deleted.', [{ text: 'Cancel' }, {
+    text: 'Disconnect', style: 'destructive', onPress: async () => { try { setOt(await otterDisconnect()); } catch (e) { Alert.alert('Otter', e.message || 'Try again.'); } },
+  }]);
   const askConnect = (another) => Alert.alert(another ? 'Add another Google account' : 'Connect Google',
     (another ? 'Google will ask which account to use: pick the extra one (or “Use another account”). ' : '') + 'Google will show a warning that FamilyChat isn’t verified (it’s our private family app). Tap Advanced → Go to FamilyChat, then tick every box.\n\nJarvis reads your mail to suggest tasks, writes replies and drafts, and tidies your inbox when you ask. Nothing is sent or binned until you tap Approve on it, and he never deletes mail for good. Nobody else in the family can see your mail.',
     [{ text: 'Cancel' }, { text: 'Continue', onPress: connectGoogle }]);
@@ -253,6 +261,32 @@ export default function JarvisScreen({ navigation }) {
               <Text style={[s.label, { color: colors.error }]}>{(g.accounts?.length || 0) > 1 ? 'Disconnect all Google accounts' : 'Disconnect Google'}</Text>
             </TouchableOpacity>
           </>}
+        </View>
+      </>}
+
+      {g?.allowed && <>
+        <Text style={s.section}>Otter meetings</Text>
+        <View style={s.card}>
+          {ot?.connected ? (
+            <>
+              <View style={s.row}>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.label}>{ot.status === 'expired' ? 'Otter stopped letting Jarvis in' : 'Otter is connected'}</Text>
+                  <Text style={s.sub}>{ot.status === 'expired' ? 'Reconnect to fix it.' : 'After each new meeting Jarvis drafts a recap email in your chat. You edit and approve it.'}</Text>
+                </View>
+                {ot.status === 'expired' && <TouchableOpacity style={s.smallBtn} onPress={connectOtter} accessibilityRole="button"><Text style={s.primaryText}>Reconnect</Text></TouchableOpacity>}
+              </View>
+              <TouchableOpacity style={s.row} onPress={disconnectOtter} accessibilityRole="button"><Text style={[s.label, { color: colors.error }]}>Disconnect Otter</Text></TouchableOpacity>
+            </>
+          ) : (
+            <View style={s.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={s.label}>Connect Otter</Text>
+                <Text style={s.sub}>Jarvis reads your meetings (read-only) and drafts the recap email for you after each one.</Text>
+              </View>
+              <TouchableOpacity style={s.smallBtn} onPress={connectOtter} accessibilityRole="button" accessibilityLabel="Connect Otter"><Text style={s.primaryText}>Connect</Text></TouchableOpacity>
+            </View>
+          )}
         </View>
       </>}
 

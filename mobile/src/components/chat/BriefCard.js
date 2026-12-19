@@ -3,7 +3,7 @@ import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
-import { tasksView, taskSetDone, tasksClearOverdue, jarvisWaiting } from '../../api/chat.api';
+import { tasksView, taskSetDone, taskUpsert, tasksClearOverdue, jarvisWaiting } from '../../api/chat.api';
 
 // The morning brief as a dashboard: daily quote, count tiles, "next up", then one block per section.
 // Today's brief is LIVE (tick tasks off, move overdue ones, see who you are waiting on); older briefs and the
@@ -23,6 +23,8 @@ export default function BriefCard({ brief, width, createdAt }) {
   const [live, setLive] = useState(null);   // { today, overdue }
   const [waiting, setWaiting] = useState([]);
   const [done, setDone] = useState({});     // ticked on this card: stays visible, struck through, so it can be undone
+  const [menu, setMenu] = useState(null);   // id of the task whose snooze choices are showing
+  const [gone, setGone] = useState({});     // snoozed from this card: leaves the lists
 
   useEffect(() => {
     if (!isLive) return undefined;
@@ -39,6 +41,15 @@ export default function BriefCard({ brief, width, createdAt }) {
     try { await taskSetDone(t.id, next); }
     catch (e) { setDone((d) => ({ ...d, [t.id]: !next })); Alert.alert('Couldn’t update that task', e.message || 'Please try again.'); }
   };
+  // Push a task out by N days from TODAY (an overdue task moves to the new day, not "overdue + N"). A timed task keeps its time of day.
+  const snooze = async (t, days) => {
+    const d = new Date(); d.setDate(d.getDate() + days);
+    const old = t.dueAt ? new Date(t.dueAt) : null;
+    if (t.allDay === false && old) d.setHours(old.getHours(), old.getMinutes(), 0, 0); else d.setHours(0, 0, 0, 0);
+    setMenu(null); setGone((g) => ({ ...g, [t.id]: true }));
+    try { await taskUpsert({ id: t.id, dueAt: d, allDay: t.allDay !== false }); }
+    catch (e) { setGone((g) => ({ ...g, [t.id]: false })); Alert.alert('Couldn’t move that task', e.message || 'Please try again.'); }
+  };
   const moveOverdue = async () => {
     try {
       await tasksClearOverdue('today');
@@ -52,7 +63,7 @@ export default function BriefCard({ brief, width, createdAt }) {
     } catch (e) { Alert.alert('Couldn’t move them', e.message || 'Please try again.'); }
   };
 
-  const open = (list) => list.filter((t) => !done[t.id]).length;
+  const open = (list) => list.filter((t) => !done[t.id] && !gone[t.id]).length;
   const tiles = b.week ? [] : [
     { key: 'e', label: 'Events', n: count(b.chips, 'event'), tone: TONE.schedule },
     { key: 't', label: 'Tasks', n: live ? open(live.today) : count(b.chips, 'task'), tone: TONE.todo },
@@ -65,7 +76,7 @@ export default function BriefCard({ brief, width, createdAt }) {
     const now = hm(new Date());
     const timed = [
       ...(b.sections.find((s0) => s0.kind === 'schedule')?.rows || []).filter((r) => /^\d\d:\d\d$/.test(r.when)).map((r) => ({ when: r.when, title: r.title })),
-      ...(live?.today || []).filter((t) => !t.allDay && t.dueAt && !done[t.id]).map((t) => ({ when: hm(new Date(t.dueAt)), title: t.title })),
+      ...(live?.today || []).filter((t) => !t.allDay && t.dueAt && !done[t.id] && !gone[t.id]).map((t) => ({ when: hm(new Date(t.dueAt)), title: t.title })),
     ].filter((x) => x.when >= now).sort((x, y) => x.when.localeCompare(y.when));
     next = timed[0] || null;
   }
@@ -90,13 +101,31 @@ export default function BriefCard({ brief, width, createdAt }) {
           <Text style={[s.link, { color: colors.primary }]}>Move to today</Text>
         </TouchableOpacity>
       ))}
-      {list.slice(0, 8).map((t, j) => (
-        <TouchableOpacity key={t.id} style={[s.row, line(j)]} onPress={() => tick(t)} accessibilityRole="checkbox" accessibilityState={{ checked: !!done[t.id] }} accessibilityLabel={t.title}>
-          <Ionicons name={done[t.id] ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={done[t.id] ? TONE.todo : colors.textTertiary} />
-          <Text style={[s.rowTitle, { color: done[t.id] ? colors.textTertiary : colors.text }, done[t.id] && s.struck]}>{t.title}</Text>
-          {t.priority > 0 && <View style={[s.prio, { backgroundColor: DOT[t.priority] }]} />}
-          <Text style={[s.right, { color: TONE[kind] }]}>{kind === 'overdue' ? dayLabel(t.dueAt) : t.allDay ? '' : hm(new Date(t.dueAt))}</Text>
-        </TouchableOpacity>
+      {list.filter((t) => !gone[t.id]).slice(0, 8).map((t, j) => (
+        <View key={t.id} style={line(j)}>
+          <View style={s.row}>
+            <TouchableOpacity style={s.tick} onPress={() => tick(t)} accessibilityRole="checkbox" accessibilityState={{ checked: !!done[t.id] }} accessibilityLabel={t.title}>
+              <Ionicons name={done[t.id] ? 'checkmark-circle' : 'ellipse-outline'} size={22} color={done[t.id] ? TONE.todo : colors.textTertiary} />
+              <Text style={[s.rowTitle, { color: done[t.id] ? colors.textTertiary : colors.text }, done[t.id] && s.struck]}>{t.title}</Text>
+            </TouchableOpacity>
+            {t.priority > 0 && <View style={[s.prio, { backgroundColor: DOT[t.priority] }]} />}
+            <Text style={[s.right, { color: TONE[kind] }]}>{kind === 'overdue' ? dayLabel(t.dueAt) : t.allDay ? '' : hm(new Date(t.dueAt))}</Text>
+            {!done[t.id] && (
+              <TouchableOpacity onPress={() => setMenu(menu === t.id ? null : t.id)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`Move ${t.title} to another day`}>
+                <Ionicons name="moon-outline" size={19} color={menu === t.id ? colors.primary : colors.textTertiary} />
+              </TouchableOpacity>
+            )}
+          </View>
+          {menu === t.id && (
+            <View style={s.snooze}>
+              {[['Tomorrow', 1], ['In 3 days', 3], ['Next week', 7]].map(([label, n]) => (
+                <TouchableOpacity key={label} style={[s.snoozeBtn, { backgroundColor: colors.surface, borderColor: colors.border }]} onPress={() => snooze(t, n)} accessibilityRole="button">
+                  <Text style={[s.link, { color: colors.text }]}>{label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+          )}
+        </View>
       ))}
       {list.length > 8 && <Text style={[s.note, { color: colors.textTertiary }]}>+ {list.length - 8} more in Planner</Text>}
     </View>
@@ -220,6 +249,9 @@ const s = StyleSheet.create({
   badge: { borderRadius: 9, paddingHorizontal: 7, paddingVertical: 1 },
   badgeText: { fontSize: 11, fontWeight: '800' },
   row: { flexDirection: 'row', alignItems: 'center', paddingVertical: 9, gap: 10 },
+  tick: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+  snooze: { flexDirection: 'row', gap: 8, paddingBottom: 10, paddingLeft: 32 },
+  snoozeBtn: { borderRadius: 14, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingVertical: 7 },
   when: { width: 52, fontSize: 13, fontWeight: '700', fontVariant: ['tabular-nums'] },
   rowTitle: { flex: 1, fontSize: 15, lineHeight: 20 },
   struck: { textDecorationLine: 'line-through' },

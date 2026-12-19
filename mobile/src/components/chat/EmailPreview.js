@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, KeyboardAvoidingView, Platform, ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, TextInput, TouchableOpacity, Modal, ScrollView, Keyboard, Platform, ActivityIndicator, StyleSheet, Alert } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
 import { jarvisEmailPreview, jarvisEmailEdit } from '../../api/chat.api';
 
@@ -37,6 +37,14 @@ export default function EmailPreview({ actionId, preview, onChanged }) {
   const [open, setOpen] = useState(false);
   const [f, setF] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [kb, setKb] = useState(0);          // keyboard height: a Modal on Android is not resized by it, so the form makes its own room
+  const scroller = useRef(null);
+  const ys = useRef({});                    // where each field sits in the form, so the tapped one can be lifted above the keyboard
+  useEffect(() => {
+    const a = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow', (e) => setKb(e.endCoordinates?.height || 0));
+    const b = Keyboard.addListener(Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide', () => setKb(0));
+    return () => { a.remove(); b.remove(); };
+  }, []);
   const r = preview.recap;
   const owners = [];
   (r.actions || []).forEach((a) => { if (!owners.includes(a.owner)) owners.push(a.owner); });
@@ -49,9 +57,10 @@ export default function EmailPreview({ actionId, preview, onChanged }) {
   };
   const set = (k) => (v) => setF((x) => ({ ...x, [k]: v }));
   const field = (k, label, multi, hint) => (
-    <View key={k} style={{ marginBottom: 12 }}>
+    <View key={k} style={{ marginBottom: 12 }} onLayout={(e) => { ys.current[k] = e.nativeEvent.layout.y; }}>
       <Text style={[st.label, { color: colors.textSecondary }]}>{label}</Text>
       <TextInput style={[st.input, { color: colors.text, borderColor: colors.border }, multi && { minHeight: 90, textAlignVertical: 'top' }]} value={f?.[k]} onChangeText={set(k)}
+        onFocus={() => setTimeout(() => scroller.current?.scrollTo({ y: Math.max(0, (ys.current[k] || 0) - 12), animated: true }), 120)}
         multiline={!!multi} placeholder={hint} placeholderTextColor={colors.textSecondary} accessibilityLabel={label} />
     </View>
   );
@@ -87,15 +96,15 @@ export default function EmailPreview({ actionId, preview, onChanged }) {
       <TouchableOpacity accessibilityRole="button" accessibilityLabel="Edit email" onPress={edit} style={[st.editBtn, { borderColor: colors.border }]}>
         <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>✏️ Edit email</Text>
       </TouchableOpacity>
-      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)}>
-        <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.background }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Modal visible={open} animationType="slide" onRequestClose={() => setOpen(false)} statusBarTranslucent>
+        <View style={{ flex: 1, backgroundColor: colors.background }}>
           <View style={[st.bar, { borderColor: colors.border }]}>
             <TouchableOpacity onPress={() => setOpen(false)} accessibilityRole="button"><Text style={{ color: colors.text, fontSize: 16 }}>Cancel</Text></TouchableOpacity>
             <Text style={{ color: colors.text, fontWeight: '600', fontSize: 16 }}>Edit email</Text>
             <TouchableOpacity onPress={save} disabled={busy} accessibilityRole="button">{busy ? <ActivityIndicator color={colors.primary} /> : <Text style={{ color: colors.primary, fontWeight: '700', fontSize: 16 }}>Save</Text>}</TouchableOpacity>
           </View>
           {f && (
-            <ScrollView contentContainerStyle={{ padding: 16 }} keyboardShouldPersistTaps="handled">
+            <ScrollView ref={scroller} contentContainerStyle={{ padding: 16, paddingBottom: 40 + kb }} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
               {field('to', 'To', false, "name@company.com")}
               {field('subject', 'Subject', false, undefined)}
               {field('title', 'Meeting title', false, undefined)}
@@ -110,7 +119,7 @@ export default function EmailPreview({ actionId, preview, onChanged }) {
               <Text style={{ color: colors.textSecondary, fontSize: 12 }}>Save, then tap Approve in the chat to send exactly what you see.</Text>
             </ScrollView>
           )}
-        </KeyboardAvoidingView>
+        </View>
       </Modal>
     </View>
   );

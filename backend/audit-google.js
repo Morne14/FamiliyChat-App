@@ -18,6 +18,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
   const rpc = async (fn, args) => (await one(`select public.${fn} r`, args)).r;
   const dm = async (u = MORNE) => { await sys(); return (await one(`select familychat.jarvis_dm($1) v`, [u])).v; };
   const since = async (t0, u = MORNE) => { const conv = await dm(u); return (await q(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' and "createdAt" >= to_timestamp($2) order by "createdAt"`, [conv, t0])).map((r) => r.content); };
+  const said = async (id) => ((await one(`select content from familychat."Message" where content like $1 order by "createdAt" desc limit 1`, ['%[[jarvis-action:' + id + ']]%'])) || {}).content || '';   // the one message an action lives in
   const clock = async () => (await one('select extract(epoch from clock_timestamp())::float8 t')).t;   // a number: immune to session time-zone settings
   const queued = async (path) => { await sys(); return Number((await one(`select count(*) n from net.http_request_queue where url like $1`, ['%/functions/v1/google' + path])).n); };
   // a fixed time zone where it is HH:30 right now
@@ -139,7 +140,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const conf = await since(t0);
     await sys();
     const task = await one(`select title, "dueAt" from familychat."Task" where title = 'Pay Hydro One bill ($142)' and "createdBy" = $1`, [MORNE]);
-    ok(d.status === 'done' && task && conf[0] === '✅ Added to your tasks\n• Pay Hydro One bill ($142)', 'Approve → task added', JSON.stringify(d) + ' ' + conf[0]);
+    ok(d.status === 'done' && task && (await said(hydro.id)).includes('✅ Added to your tasks\n• Pay Hydro One bill ($142)') && conf.length === 0, 'Approve → task added, written into the same message (no new message)', JSON.stringify(d) + ' ' + conf[0]);
 
     console.log('✏️ notes');
     const dentA = acts.find((x) => x.input.title.startsWith('Dentist'));
@@ -189,19 +190,19 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     let qb = await queued('/exec'); t0 = await clock();
     await as(MORNE);
     rs = await rpc('fc_jarvis_decide($1,$2)', [s2, true]);
-    ok(rs.status === 'done' && (await since(t0))[0] === '📤 Sending your email…' && (await queued('/exec')) === qb + 1, 'Approve hands the email to the google function', JSON.stringify(rs));
+    ok(rs.status === 'done' && (await since(t0)).length === 0 && (await queued('/exec')) === qb + 1, 'Approve hands the email to the google function', JSON.stringify(rs));
     await sys();
     const tr = (await one(`insert into familychat."JarvisAction" ("userId","conversationId",tool,input,status) values ($1,$2,'gmail_trash',$3,'pending') returning id`,
       [MORNE, conv2, JSON.stringify({ ids: ['aaaaaa1', 'bbbbbb2'] })])).id;
     qb = await queued('/exec'); t0 = await clock();
     await as(MORNE);
     rs = await rpc('fc_jarvis_decide($1,$2)', [tr, true]);
-    ok(rs.status === 'done' && (await since(t0))[0] === '🗑️ Moving 2 emails to the Bin…' && (await queued('/exec')) === qb + 1, 'binning also waits for Approve, then goes to the function');
+    ok(rs.status === 'done' && (await since(t0)).length === 0 && (await queued('/exec')) === qb + 1, 'binning also waits for Approve, then goes to the function');
     await as(CHANEL);
     ok(/permission denied/.test((await tryErr(() => rpc('google_supersede($1)', [s2]))).e || ''), 'app users cannot call google_supersede');
     await sys();
     const perms = await q(`select tool, "requiresConfirm" c from familychat."JarvisPermission" where tool like 'gmail_%' order by tool`);
-    ok(JSON.stringify(perms) === JSON.stringify([{ tool: 'gmail_draft', c: false }, { tool: 'gmail_read', c: false }, { tool: 'gmail_search', c: false }, { tool: 'gmail_send', c: true }, { tool: 'gmail_tidy', c: false }, { tool: 'gmail_trash', c: true }]), 'send and bin need Approve; drafts and tidying do not', JSON.stringify(perms));
+    ok(JSON.stringify(perms) === JSON.stringify([{ tool: 'gmail_draft', c: false }, { tool: 'gmail_read', c: false }, { tool: 'gmail_search', c: false }, { tool: 'gmail_send', c: true }, { tool: 'gmail_tidy', c: false }, { tool: 'gmail_trash', c: true }, { tool: 'gmail_voice', c: false }]), 'send and bin need Approve; drafts and tidying do not', JSON.stringify(perms));
     await sys(); await c.query(`update familychat."GoogleAccount" set scopes = array_remove(scopes, $2) where "userId"=$1`, [MORNE, MOD]);
 
     console.log('Google Calendar through Approve');
@@ -213,7 +214,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     t0 = await clock();
     await as(MORNE);
     let r = await rpc('fc_jarvis_decide($1,$2)', [a, true]);
-    ok(r.status === 'done' && (await since(t0))[0] === '⏳ Adding it to your Google Calendar…' && (await queued('/exec')) === before + 1, 'Approve hands the event to the google function');
+    ok(r.status === 'done' && (await since(t0)).length === 0 && (await queued('/exec')) === before + 1, 'Approve hands the event to the google function');
     await asRole('service_role');
     t0 = await clock();
     await asRole('service_role');
