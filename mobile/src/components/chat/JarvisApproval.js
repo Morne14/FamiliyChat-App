@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert } from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Switch } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisEmailPreview } from '../../api/chat.api';
+import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
 import EmailPreview from './EmailPreview';
 
 const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work' };
@@ -23,7 +23,7 @@ export default function JarvisApproval({ actionId, canNote }) {
     return () => { on = false; };
   }, [actionId]);
   const [email, setEmail] = useState(null);
-  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap) setEmail(p); }).catch(() => {});
+  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap || p?.options?.length) setEmail(p); }).catch(() => {});
   useEffect(() => { if (!known.has(actionId)) loadEmail(); }, [actionId]);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -45,7 +45,29 @@ export default function JarvisApproval({ actionId, canNote }) {
   if (status) return <Text style={[st.result, { color: colors.textSecondary }]}>{status === 'other' ? 'Only the person who asked can approve this' : DONE_TEXT[status] || status}</Text>;
   return (
     <View>
-      {email && email.status === 'pending' && <EmailPreview actionId={actionId} preview={email} onChanged={loadEmail} />}
+      {email && email.status === 'pending' && email.recap && <EmailPreview actionId={actionId} preview={email} onChanged={loadEmail} />}
+      {email && email.status === 'pending' && email.recap && email.mineCount > 0 && (
+        <View style={st.tasksRow}>
+          <Text style={[st.tasksText, { color: colors.text }]}>Also add my {email.mineCount} {email.mineCount === 1 ? 'action' : 'actions'} to my tasks when it’s sent</Text>
+          <Switch value={email.makeTasks !== false} onValueChange={(v) => { setEmail((e) => ({ ...e, makeTasks: v })); jarvisRecapTasksSet(actionId, v).catch(() => loadEmail()); }}
+            accessibilityLabel="Add my actions to my tasks" />
+        </View>
+      )}
+      {email && email.status === 'pending' && !email.recap && email.options?.length > 0 && (
+        <View style={[st.opts, { borderColor: colors.border }]}>
+          <Text style={[st.optsMeta, { color: colors.textSecondary }]} numberOfLines={2}>To: {email.to}{email.subject ? ` · ${email.subject}` : ''}</Text>
+          <Text style={[st.optsBody, { color: colors.text }]}>{email.body}</Text>
+          <View style={st.chips}>
+            {email.options.map((o, i) => (
+              <TouchableOpacity key={i} accessibilityRole="button" accessibilityLabel={`Use the ${o.label} wording`}
+                onPress={() => jarvisEmailPick(actionId, i).then(loadEmail).catch((e) => Alert.alert('Jarvis', e.message || 'Could not change the wording'))}
+                style={[st.chip, { borderColor: email.pick === i ? colors.primary : colors.border, backgroundColor: email.pick === i ? colors.primary : 'transparent' }]}>
+                <Text style={{ color: email.pick === i ? '#fff' : colors.text, fontSize: 13, fontWeight: '600' }}>{o.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        </View>
+      )}
       <View style={st.row}>
         {busy ? <ActivityIndicator color={colors.primary} /> : (
           <>
@@ -83,6 +105,13 @@ export default function JarvisApproval({ actionId, canNote }) {
 
 const st = StyleSheet.create({
   row: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  tasksRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 8 },
+  tasksText: { flex: 1, fontSize: 13 },
+  opts: { borderWidth: 1, borderRadius: 12, padding: 10, marginTop: 8 },
+  optsMeta: { fontSize: 12, marginBottom: 6 },
+  optsBody: { fontSize: 14, lineHeight: 20 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  chip: { borderWidth: 1, borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12 },
   btn: { paddingVertical: 7, paddingHorizontal: 16, borderRadius: 16 },
   noteBtn: { borderWidth: 1, paddingHorizontal: 12 },
   btnText: { color: '#fff', fontWeight: '600', fontSize: 14 },

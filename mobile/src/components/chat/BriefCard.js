@@ -8,6 +8,7 @@ import { tasksView, taskSetDone, taskUpsert, tasksClearOverdue, jarvisWaiting } 
 // The morning brief as a dashboard: daily quote, count tiles, "next up", then one block per section.
 // Today's brief is LIVE (tick tasks off, move overdue ones, see who you are waiting on); older briefs and the
 // weekly review show what the text said at the time.
+const ICON = { '📅': 'calendar-outline', '✅': 'checkmark-circle-outline', '⚠️': 'alert-circle-outline', '⏰': 'alarm-outline', '🍽': 'restaurant-outline', '🗓': 'calendar-number-outline' };
 const TONE = { schedule: '#60a5fa', todo: '#4ade80', overdue: '#f87171', reminders: '#fbbf24', dinner: '#fb923c', tomorrow: '#a78bfa', waiting: '#22d3ee' };
 const DOT = { 3: '#ef4444', 2: '#f59e0b', 1: '#3b82f6' };
 const pad = (n) => String(n).padStart(2, '0');
@@ -85,7 +86,7 @@ export default function BriefCard({ brief, width, createdAt }) {
 
   const head = (icon, title, n, kind, right) => (
     <View style={s.secHead}>
-      <View style={[s.icon, { backgroundColor: TONE[kind] + '2e' }]}><Text style={{ fontSize: 13 }}>{icon}</Text></View>
+      <View style={[s.icon, { backgroundColor: TONE[kind] + '2e' }]}><Ionicons name={ICON[icon] || 'ellipse-outline'} size={15} color={TONE[kind]} /></View>
       <Text style={[s.secTitle, { color: kind === 'overdue' ? '#f87171' : colors.text }]}>{title}</Text>
       {n != null && <View style={[s.badge, { backgroundColor: TONE[kind] + '2e' }]}><Text style={[s.badgeText, { color: TONE[kind] }]}>{n}</Text></View>}
       <View style={{ flex: 1 }} />
@@ -161,7 +162,7 @@ export default function BriefCard({ brief, width, createdAt }) {
   return (
     <View style={[s.card, { backgroundColor: colors.background, borderColor: colors.border, width }]}>
       <View style={s.top}>
-        <Text style={s.sun}>{b.week ? '📊' : '☀️'}</Text>
+        <Ionicons name={b.week ? 'stats-chart-outline' : 'sunny-outline'} size={30} color={colors.primary} />
         <View style={{ flex: 1 }}>
           <Text style={[s.hello, { color: colors.text }]}>{b.week ? `Your week, ${b.name}` : `Good morning, ${b.name}`}</Text>
           <Text style={[s.date, { color: colors.textSecondary }]}>{b.date}</Text>

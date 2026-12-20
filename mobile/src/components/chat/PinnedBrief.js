@@ -6,6 +6,7 @@ import { jarvisBrief } from '../../api/chat.api';
 import { parseBrief } from '../../utils/brief';
 import { logError } from '../../utils/logger';
 import BriefCard from './BriefCard';
+import MailCard from './MailCard';
 
 // Today's brief, pinned under a Jarvis chat's header: one slim bar, tap to open the live dashboard.
 // newestId changes when a message arrives, which is when a new brief can have shown up.
@@ -29,13 +30,14 @@ export default function PinnedBrief({ conversationId, newestId }) {
     <View style={{ backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
       <TouchableOpacity style={s.bar} onPress={() => setOpen((o) => !o)} accessibilityRole="button"
         accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close today’s dashboard' : 'Open today’s dashboard'}>
-        <Text style={s.sun}>☀️</Text>
+        <Ionicons name="sunny-outline" size={18} color={colors.primary} />
         <Text style={[s.title, { color: colors.text }]}>Today’s dashboard</Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
       </TouchableOpacity>
       {open && (
         <ScrollView style={{ maxHeight: Dimensions.get('window').height * 0.62 }} contentContainerStyle={s.body} nestedScrollEnabled>
           <BriefCard brief={brief} createdAt={row.createdAt} width={width} />
+          <MailCard width={width} />
         </ScrollView>
       )}
     </View>

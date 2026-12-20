@@ -111,7 +111,7 @@ BEGIN
   DELETE FROM "OtterOAuthState" WHERE "expiresAt" < now();
 END $$;
 SELECT cron.unschedule('jarvis-otter') WHERE EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'jarvis-otter');
-SELECT cron.schedule('jarvis-otter', '*/15 * * * *', $$SELECT familychat.otter_kick();$$);
+-- (no timer: Otter is only read when the person asks Jarvis)
 
 -- Jarvis tools: read-only, grown-ups only
 INSERT INTO familychat."JarvisPermission" (tool, "minLevel", "requiresConfirm") VALUES ('otter_search', 'adult', false), ('otter_get', 'adult', false)
