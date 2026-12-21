@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet,
 import { useTheme } from '../../contexts/ThemeContext';
 import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
 import EmailPreview from './EmailPreview';
+import { onColor } from '../../utils/onColor';
 
 const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work' };
 
@@ -62,7 +63,7 @@ export default function JarvisApproval({ actionId, canNote }) {
               <TouchableOpacity key={i} accessibilityRole="button" accessibilityLabel={`Use the ${o.label} wording`}
                 onPress={() => jarvisEmailPick(actionId, i).then(loadEmail).catch((e) => Alert.alert('Jarvis', e.message || 'Could not change the wording'))}
                 style={[st.chip, { borderColor: email.pick === i ? colors.primary : colors.border, backgroundColor: email.pick === i ? colors.primary : 'transparent' }]}>
-                <Text style={{ color: email.pick === i ? '#fff' : colors.text, fontSize: 13, fontWeight: '600' }}>{o.label}</Text>
+                <Text style={{ color: email.pick === i ? onColor(colors.primary) : colors.text, fontSize: 13, fontWeight: '600' }}>{o.label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -72,7 +73,7 @@ export default function JarvisApproval({ actionId, canNote }) {
         {busy ? <ActivityIndicator color={colors.primary} /> : (
           <>
             <TouchableOpacity accessibilityRole="button" style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => decide(true)}>
-              <Text style={st.btnText}>Approve</Text>
+              <Text style={[st.btnText, { color: onColor(colors.primary) }]}>Approve</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={[st.btn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => decide(false)}>
               <Text style={[st.btnText, { color: colors.text }]}>Cancel</Text>
@@ -95,7 +96,7 @@ export default function JarvisApproval({ actionId, canNote }) {
           />
           <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send note" onPress={sendNote} disabled={busy || !note.trim()}
             style={[st.send, { backgroundColor: note.trim() ? colors.primary : colors.border }]}>
-            <Text style={st.btnText}>Send</Text>
+            <Text style={[st.btnText, note.trim() && { color: onColor(colors.primary) }]}>Send</Text>
           </TouchableOpacity>
         </View>
       )}
