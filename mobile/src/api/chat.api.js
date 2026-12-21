@@ -306,6 +306,7 @@ export const jarvisUsage = async () => rpc('fc_jarvis_usage');
 // ✏️ on a suggestion: tell Jarvis what else to do (goes into the Jarvis chat as your own message)
 export const jarvisEmailPreview = async (actionId) => rpc('fc_jarvis_email_preview', { p_action_id: actionId });
 export const jarvisEmailEdit = async (actionId, edit) => rpc('fc_jarvis_email_edit', { p_action_id: actionId, p_edit: edit });
+export const jarvisEmailTextEdit = async (actionId, to, subject, body) => rpc('fc_jarvis_email_text_edit', { p_action_id: actionId, p_to: to, p_subject: subject, p_body: body });
 export const mailWidget = async () => rpc('fc_mail_widget');
 export const mailSnooze = async (actionId, days) => rpc('fc_mail_snooze', { p_action_id: actionId, p_days: days });
 export const jarvisEmailPick = async (actionId, idx) => rpc('fc_jarvis_email_pick', { p_action_id: actionId, p_idx: idx });

@@ -3,6 +3,7 @@ import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet,
 import { useTheme } from '../../contexts/ThemeContext';
 import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
 import EmailPreview from './EmailPreview';
+import EmailTextEdit from './EmailTextEdit';
 import { onColor } from '../../utils/onColor';
 
 const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work' };
@@ -24,7 +25,7 @@ export default function JarvisApproval({ actionId, canNote }) {
     return () => { on = false; };
   }, [actionId]);
   const [email, setEmail] = useState(null);
-  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap || p?.options?.length) setEmail(p); }).catch(() => {});
+  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap || p?.body) setEmail(p); }).catch(() => {});
   useEffect(() => { if (!known.has(actionId)) loadEmail(); }, [actionId]);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState('');
@@ -54,6 +55,12 @@ export default function JarvisApproval({ actionId, canNote }) {
             accessibilityLabel="Add my actions to my tasks" />
         </View>
       )}
+      {email && email.status === 'pending' && !email.recap && email.body && !email.options?.length && (
+        <View style={[st.opts, { borderColor: colors.border }]}>
+          <Text style={[st.optsMeta, { color: colors.textSecondary }]} numberOfLines={2}>To: {email.to}{email.subject ? ` · ${email.subject}` : ''}</Text>
+          <Text style={[st.optsBody, { color: colors.text }]}>{email.body}</Text>
+        </View>
+      )}
       {email && email.status === 'pending' && !email.recap && email.options?.length > 0 && (
         <View style={[st.opts, { borderColor: colors.border }]}>
           <Text style={[st.optsMeta, { color: colors.textSecondary }]} numberOfLines={2}>To: {email.to}{email.subject ? ` · ${email.subject}` : ''}</Text>
@@ -69,6 +76,7 @@ export default function JarvisApproval({ actionId, canNote }) {
           </View>
         </View>
       )}
+      {email && email.status === 'pending' && !email.recap && !!email.body && <EmailTextEdit actionId={actionId} preview={email} onChanged={loadEmail} />}
       <View style={st.row}>
         {busy ? <ActivityIndicator color={colors.primary} /> : (
           <>
