@@ -6,6 +6,7 @@ import { jarvisBrief } from '../../api/chat.api';
 import { parseBrief } from '../../utils/brief';
 import { logError } from '../../utils/logger';
 import BriefCard from './BriefCard';
+import CoffeeMark from './CoffeeMark';
 import MailCard from './MailCard';
 
 // Today's brief, pinned under a Jarvis chat's header: one slim bar, tap to open the live dashboard.
@@ -30,7 +31,7 @@ export default function PinnedBrief({ conversationId, newestId }) {
     <View style={{ backgroundColor: colors.surface, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border }}>
       <TouchableOpacity style={s.bar} onPress={() => setOpen((o) => !o)} accessibilityRole="button"
         accessibilityState={{ expanded: open }} accessibilityLabel={open ? 'Close today’s dashboard' : 'Open today’s dashboard'}>
-        <Ionicons name="sunny-outline" size={18} color={colors.primary} />
+        <CoffeeMark size={26} />
         <Text style={[s.title, { color: colors.text }]}>Today’s dashboard</Text>
         <Ionicons name={open ? 'chevron-up' : 'chevron-down'} size={18} color={colors.textSecondary} />
       </TouchableOpacity>

@@ -50,7 +50,7 @@ export default function MailCard({ width }) {
   return (
     <View style={[s.card, { backgroundColor: colors.background, borderColor: colors.border, width }]}>
       <View style={s.head}>
-        <Ionicons name="mail-outline" size={20} color={colors.primary} />
+        <View style={[s.tile, { backgroundColor: colors.primary + '22' }]}><Ionicons name="mail-outline" size={17} color={colors.primary} /></View>
         <Text style={[s.title, { color: colors.text }]}>Emails that need you</Text>
         {rows.length > 0 && <View style={[s.badge, { backgroundColor: colors.primary + '22' }]}><Text style={[s.badgeText, { color: colors.primary }]}>{rows.length}</Text></View>}
       </View>
@@ -87,6 +87,7 @@ export default function MailCard({ width }) {
 const s = StyleSheet.create({
   card: { borderWidth: 1, borderRadius: 16, padding: 14, marginTop: 10 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
+  tile: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   title: { flex: 1, fontSize: 15, fontWeight: '700' },
   badge: { borderRadius: 11, paddingHorizontal: 9, paddingVertical: 2 },
   badgeText: { fontSize: 12, fontWeight: '700' },

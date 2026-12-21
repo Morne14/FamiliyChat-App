@@ -2,13 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import CoffeeMark from './CoffeeMark';
 import { useTheme } from '../../contexts/ThemeContext';
 import { tasksView, taskSetDone, taskUpsert, tasksClearOverdue, jarvisWaiting } from '../../api/chat.api';
 
 // The morning brief as a dashboard: daily quote, count tiles, "next up", then one block per section.
 // Today's brief is LIVE (tick tasks off, move overdue ones, see who you are waiting on); older briefs and the
 // weekly review show what the text said at the time.
-const ICON = { '📅': 'calendar-outline', '✅': 'checkmark-circle-outline', '⚠️': 'alert-circle-outline', '⏰': 'alarm-outline', '🍽': 'restaurant-outline', '🗓': 'calendar-number-outline' };
+const ICON = { '📅': 'calendar-outline', '✅': 'checkmark-circle-outline', '⚠️': 'alert-circle-outline', '⏰': 'notifications-outline', '🍽': 'restaurant-outline', '🗓': 'moon-outline' };
 const TONE = { schedule: '#60a5fa', todo: '#4ade80', overdue: '#f87171', reminders: '#fbbf24', dinner: '#fb923c', tomorrow: '#a78bfa', waiting: '#22d3ee' };
 const DOT = { 3: '#ef4444', 2: '#f59e0b', 1: '#3b82f6' };
 const pad = (n) => String(n).padStart(2, '0');
@@ -86,7 +87,7 @@ export default function BriefCard({ brief, width, createdAt }) {
 
   const head = (icon, title, n, kind, right) => (
     <View style={s.secHead}>
-      <View style={[s.icon, { backgroundColor: TONE[kind] + '2e' }]}><Ionicons name={ICON[icon] || 'ellipse-outline'} size={15} color={TONE[kind]} /></View>
+      <View style={[s.icon, { backgroundColor: TONE[kind] + '2e' }]}><Ionicons name={ICON[icon] || 'ellipse-outline'} size={16} color={TONE[kind]} /></View>
       <Text style={[s.secTitle, { color: kind === 'overdue' ? '#f87171' : colors.text }]}>{title}</Text>
       {n != null && <View style={[s.badge, { backgroundColor: TONE[kind] + '2e' }]}><Text style={[s.badgeText, { color: TONE[kind] }]}>{n}</Text></View>}
       <View style={{ flex: 1 }} />
@@ -162,10 +163,11 @@ export default function BriefCard({ brief, width, createdAt }) {
   return (
     <View style={[s.card, { backgroundColor: colors.background, borderColor: colors.border, width }]}>
       <View style={s.top}>
-        <Ionicons name={b.week ? 'stats-chart-outline' : 'sunny-outline'} size={30} color={colors.primary} />
+        {b.week ? <View style={s.weekMark}><Ionicons name="calendar-outline" size={24} color={colors.primary} /></View> : <CoffeeMark />}
         <View style={{ flex: 1 }}>
           <Text style={[s.hello, { color: colors.text }]}>{b.week ? `Your week, ${b.name}` : `Good morning, ${b.name}`}</Text>
           <Text style={[s.date, { color: colors.textSecondary }]}>{b.date}</Text>
+          {!b.week && <Text style={[s.date, { color: colors.textSecondary }]}>Coffee first, then the day</Text>}
         </View>
       </View>
 
@@ -227,7 +229,7 @@ export default function BriefCard({ brief, width, createdAt }) {
 const s = StyleSheet.create({
   card: { borderRadius: 16, borderWidth: StyleSheet.hairlineWidth, padding: 14, maxWidth: '100%' },
   top: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  sun: { fontSize: 30 },
+  weekMark: { width: 46, height: 46, borderRadius: 14, backgroundColor: '#60a5fa2e', alignItems: 'center', justifyContent: 'center' },
   hello: { fontFamily: 'InstrumentSerif', fontSize: 24, lineHeight: 28 },
   date: { fontSize: 13, marginTop: 1 },
   quote: { borderRadius: 12, padding: 12, marginTop: 12 },
@@ -245,7 +247,7 @@ const s = StyleSheet.create({
   nextTitle: { fontSize: 16, fontWeight: '600', marginTop: 2 },
   sec: { marginTop: 16 },
   secHead: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 },
-  icon: { width: 26, height: 26, borderRadius: 13, alignItems: 'center', justifyContent: 'center' },
+  icon: { width: 30, height: 30, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
   secTitle: { fontSize: 13, fontWeight: '800', letterSpacing: 0.6, textTransform: 'uppercase' },
   badge: { borderRadius: 9, paddingHorizontal: 7, paddingVertical: 1 },
   badgeText: { fontSize: 11, fontWeight: '800' },
