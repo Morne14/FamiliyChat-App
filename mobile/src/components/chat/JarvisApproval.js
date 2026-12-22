@@ -1,6 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Switch } from 'react-native';
+import NoteModal from './NoteModal';
 import { useTheme } from '../../contexts/ThemeContext';
 import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisActionLabel, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
 import EmailPreview from './EmailPreview';
@@ -38,7 +39,6 @@ export default function JarvisApproval({ actionId, canNote }) {
   const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap || p?.body) setEmail(p); }).catch(() => {});
   useEffect(() => { if (!known.has(actionId)) loadEmail(); }, [actionId]);
   const [noteOpen, setNoteOpen] = useState(false);
-  const [note, setNote] = useState('');
   const [noted, setNoted] = useState(false);
   const decide = async (approve) => {
     setBusy(true);
@@ -46,13 +46,9 @@ export default function JarvisApproval({ actionId, canNote }) {
     catch (e) { setStatus(/not found/i.test(e.message) ? 'other' : 'failed'); }
     finally { setBusy(false); }
   };
-  const sendNote = async () => {
-    const t = note.trim();
-    if (!t) return;
-    setBusy(true);
-    try { await jarvisNote(actionId, t); setNoted(true); setNoteOpen(false); setNote(''); }
-    catch (e) { Alert.alert('Jarvis', /not found/i.test(e.message) ? 'Only the person who asked can add a note.' : e.message || 'Could not send the note'); }
-    finally { setBusy(false); }
+  const sendNote = async (t) => {
+    try { await jarvisNote(actionId, t); setNoted(true); }
+    catch (e) { Alert.alert('Jarvis', /not found/i.test(e.message) ? 'Only the person who asked can add a note.' : e.message || 'Could not send the note'); throw e; }
   };
   if (status) return <Text style={[st.result, { color: colors.textSecondary }]}>{status === 'other' ? 'Only the person who asked can approve this' : DONE_TEXT[status] || status}</Text>;
   return (
@@ -96,7 +92,7 @@ export default function JarvisApproval({ actionId, canNote }) {
             <TouchableOpacity accessibilityRole="button" style={[st.btn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => decide(false)}>
               <Ionicons name="close" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
-            {canNote && (
+            {canNote && !email && (
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add a note for Jarvis" style={[st.btn, st.noteBtn, { borderColor: colors.border }]} onPress={() => setNoteOpen((x) => !x)}>
                 <Ionicons name="create-outline" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>Something else</Text>
               </TouchableOpacity>
@@ -104,20 +100,8 @@ export default function JarvisApproval({ actionId, canNote }) {
           </>
         )}
       </View>
-      {noted && !noteOpen && <Text style={[st.result, { color: colors.textSecondary }]}>✏️ Sent to Jarvis</Text>}
-      {noteOpen && (
-        <View style={[st.noteBox, { borderColor: colors.border }]}>
-          <TextInput
-            style={[st.input, { color: colors.text }]} value={note} onChangeText={setNote} autoFocus multiline maxLength={1000}
-            placeholder="e.g. reply saying yes · move it to Friday · archive it" placeholderTextColor={colors.textSecondary}
-            accessibilityLabel="Note for Jarvis"
-          />
-          <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send note" onPress={sendNote} disabled={busy || !note.trim()}
-            style={[st.send, { backgroundColor: note.trim() ? colors.primary : colors.border }]}>
-            <Text style={[st.btnText, note.trim() && { color: onColor(colors.primary) }]}>Send</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+      {noted && <Text style={[st.result, { color: colors.textSecondary }]}>✏️ Sent to Jarvis</Text>}
+      <NoteModal visible={noteOpen} onClose={() => setNoteOpen(false)} onSend={sendNote} />
     </View>
   );
 }

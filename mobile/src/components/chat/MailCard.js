@@ -6,6 +6,7 @@ import { mailWidget, mailSnooze, jarvisDecide, jarvisNote, googleStatus } from '
 import { onColor } from '../../utils/onColor';
 import { logError } from '../../utils/logger';
 import JarvisApproval from './JarvisApproval';
+import NoteModal from './NoteModal';
 
 // "Emails that need you" on the dashboard: what the daily mail check found, one row each.
 // Make task / Snooze / Dismiss act at once; a reply shows its wordings and waits for Approve. Nothing is sent without it.
@@ -25,7 +26,6 @@ export default function MailCard({ width, only }) {
   const [busy, setBusy] = useState(null);
   const [snooze, setSnooze] = useState(null);
   const [noteFor, setNoteFor] = useState(null);
-  const [noteText, setNoteText] = useState('');
 
   const load = useCallback(() => {
     mailWidget().then((r) => setRows(Array.isArray(r) ? r : [])).catch((e) => { logError('components/chat/MailCard.js', e); setRows([]); });
@@ -41,15 +41,10 @@ export default function MailCard({ width, only }) {
   const makeTask = (r) => run(r, async () => { await jarvisDecide(r.id, true); if (r.replyAction) await jarvisDecide(r.replyAction, false).catch(() => {}); });
   const dismiss = (r) => run(r, async () => { await jarvisDecide(r.id, false); if (r.replyAction) await jarvisDecide(r.replyAction, false).catch(() => {}); });
   const later = (r, days) => run(r, () => mailSnooze(r.id, days));
-  const sendNote = async (r) => {
-    const t = noteText.trim();
-    if (!t) return;
-    setBusy(r.id);
-    try { await jarvisNote(r.id, t); setNoteFor(null); setNoteText(''); Alert.alert('Jarvis', 'Sent. He will answer in this chat.'); }
-    catch (e) { Alert.alert('Jarvis', e.message || 'Could not send the note'); }
-    finally { setBusy(null); }
+  const sendNote = async (r, t) => {
+    try { await jarvisNote(r.id, t); Alert.alert('Jarvis', 'Sent. He will answer in this chat.'); }
+    catch (e) { Alert.alert('Jarvis', e.message || 'Could not send the note'); throw e; }
   };
-
   if (rows === null) return only ? <ActivityIndicator style={{ margin: 12, alignSelf: 'flex-start' }} color={colors.primary} /> : null;
   if (!connected && !only) return null;
   const shown = only ? rows.filter((r) => only.includes(r.id)) : rows;
@@ -83,19 +78,10 @@ export default function MailCard({ width, only }) {
               <Btn icon="checkbox-outline" label="Make task" onPress={() => makeTask(r)} />
               <Btn icon="time-outline" label="Snooze" onPress={() => setSnooze(snooze === r.id ? null : r.id)} />
               <Btn icon="close" label="Dismiss" onPress={() => dismiss(r)} />
-              <Btn icon="create-outline" label="Something else" onPress={() => { setNoteFor(noteFor === r.id ? null : r.id); setNoteText(''); }} />
+              <Btn icon="create-outline" label="Something else" onPress={() => setNoteFor(r.id)} />
             </View>
           )}
-          {noteFor === r.id && (
-            <View style={[s.noteBox, { borderColor: colors.border }]}>
-              <TextInput style={[s.noteInput, { color: colors.text }]} value={noteText} onChangeText={setNoteText} autoFocus multiline maxLength={1000}
-                placeholder="Tell Jarvis what else…" placeholderTextColor={colors.textTertiary} accessibilityLabel="Note for Jarvis" />
-              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Send note" onPress={() => sendNote(r)} disabled={!noteText.trim()}
-                style={[s.send, { backgroundColor: noteText.trim() ? colors.primary : colors.border }]}>
-                <Text style={[s.btnText, noteText.trim() && { color: onColor(colors.primary) }]}>Send</Text>
-              </TouchableOpacity>
-            </View>
-          )}
+          <NoteModal visible={noteFor === r.id} onClose={() => setNoteFor(null)} hint={`${r.from || 'Email'}: ${r.title}`} onSend={(t) => sendNote(r, t)} />
           {snooze === r.id && (
             <View style={s.actions}>
               <Btn icon="moon-outline" label="Tomorrow" onPress={() => later(r, 1)} />
