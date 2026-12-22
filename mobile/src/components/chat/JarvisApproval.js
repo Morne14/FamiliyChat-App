@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Switch } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
-import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
+import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisActionLabel, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
 import EmailPreview from './EmailPreview';
 import EmailTextEdit from './EmailTextEdit';
 import { onColor } from '../../utils/onColor';
@@ -10,6 +10,8 @@ const DONE_TEXT = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expi
 
 // Decided requests, so a redrawn bubble shows the outcome at once; the server is asked as well (after a restart).
 const known = new Map();
+// What the main button says, when it isn't plain "Approve" (e.g. "Move to tomorrow"); '' = Approve.
+const labels = new Map();
 
 // Approve / Cancel under a Jarvis reply that wants to do something (e.g. add a calendar event, send an email).
 // Only the person who asked can decide; the server checks that and the time limit.
@@ -22,6 +24,13 @@ export default function JarvisApproval({ actionId, canNote }) {
     if (known.has(actionId)) return undefined;
     let on = true;
     jarvisActionStatus(actionId).then((v) => { if (v && v !== 'pending') { known.set(actionId, v); if (on) setStatus(v); } }).catch(() => {});
+    return () => { on = false; };
+  }, [actionId]);
+  const [label, setLabel] = useState(() => labels.get(actionId) || '');
+  useEffect(() => {
+    if (known.has(actionId) || labels.has(actionId)) return undefined;
+    let on = true;
+    jarvisActionLabel(actionId).then((v) => { labels.set(actionId, v || ''); if (on && v) setLabel(v); }).catch(() => {});
     return () => { on = false; };
   }, [actionId]);
   const [email, setEmail] = useState(null);
@@ -80,15 +89,15 @@ export default function JarvisApproval({ actionId, canNote }) {
       <View style={st.row}>
         {busy ? <ActivityIndicator color={colors.primary} /> : (
           <>
-            <TouchableOpacity accessibilityRole="button" style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => decide(true)}>
-              <Text style={[st.btnText, { color: onColor(colors.primary) }]}>Approve</Text>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={label || 'Approve'} style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => decide(true)}>
+              <Text style={[st.btnText, { color: onColor(colors.primary) }]}>{label || 'Approve'}</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={[st.btn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => decide(false)}>
               <Text style={[st.btnText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
             {canNote && (
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add a note for Jarvis" style={[st.btn, st.noteBtn, { borderColor: colors.border }]} onPress={() => setNoteOpen((x) => !x)}>
-                <Text style={[st.btnText, { color: colors.text }]}>✏️</Text>
+                <Text style={[st.btnText, { color: colors.text }]}>✏️ Something else</Text>
               </TouchableOpacity>
             )}
           </>
@@ -113,7 +122,7 @@ export default function JarvisApproval({ actionId, canNote }) {
 }
 
 const st = StyleSheet.create({
-  row: { flexDirection: 'row', gap: 8, marginTop: 8 },
+  row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 },
   tasksRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginTop: 8 },
   tasksText: { flex: 1, fontSize: 13 },
   opts: { borderWidth: 1, borderRadius: 12, padding: 10, marginTop: 8 },

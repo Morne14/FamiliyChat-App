@@ -21,6 +21,7 @@ import { deleteMessage, starMessage, editMessage, pinMessage, reactToMessage, ja
 import JarvisApproval from './JarvisApproval';
 import JarvisPhoto from './JarvisPhoto';
 import BriefCard from './BriefCard';
+import MailCard from './MailCard';
 import { NoticeCard, SystemLine } from './NoticeCard';
 import { parseBrief, parseNotice, parseSystemLine } from '../../utils/brief';
 import { useChatStore } from '../../store';
@@ -92,7 +93,15 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
   const textContent = jarvisParts ? jarvisParts.clean : message.content;
   const jText = isJarvis && message.type === 'TEXT' && message.format !== 'html' && !(jarvisParts?.segments.length > 0);
   const brief = isJarvis && message.type === 'TEXT' && message.format !== 'html' ? parseBrief(message.content) : null;
-  const notice = jText && !brief ? parseNotice(message.content) : null;
+  // the daily email check: drawn as the same "Emails that need you" card as the dashboard, not a plain list
+  const mailDigest = isJarvis && message.type === 'TEXT' && message.format !== 'html' && /^📧\s/u.test(String(message.content || '')) && jarvisParts?.segments.some((x) => x.action)
+    ? jarvisParts.segments.filter((x) => x.action).map((x) => x.action) : null;
+  // one message, one button (+ maybe the result written under it afterwards): still drawn as a card
+  const segs = jarvisParts?.segments || [];
+  const oneAction = segs.length > 0 && jarvisParts.actions.length === 1 && segs[0]?.text && segs[1]?.action;
+  const noticeTail = oneAction ? segs.slice(2).map((x) => x.text).filter(Boolean) : [];
+  const noticeSrc = oneAction ? segs[0].text : (segs.length > 0 ? null : textContent);
+  const notice = isJarvis && message.type === 'TEXT' && message.format !== 'html' && !brief && !mailDigest && noticeSrc ? parseNotice(noticeSrc) : null;
   const sysLine = jText && !brief && !notice ? parseSystemLine(message.content) : null;
   const linkUrl = message.type === 'TEXT' && !isDeleted ? extractUrl(textContent) : null;
   const askJarvis = async () => {
@@ -266,10 +275,16 @@ export default function MessageBubble({ message, isOwn, onReply, currentUserId, 
               {message.type === 'TEXT' && message.format === 'html' && (
                 <RichText html={message.content} style={s.text} linkColor={colors.primary} codeBg={`${colors.border}`} />
               )}
-              {notice && <NoticeCard n={notice} width={Math.min(Dimensions.get('window').width * 0.78, 420)} />}
+              {notice && (
+                <NoticeCard n={notice} width={Math.min(Dimensions.get('window').width * 0.78, 420) - 24}>
+                  {jarvisParts?.actions.map((id) => <JarvisApproval key={id} actionId={id} canNote />)}
+                  {noticeTail.map((t, i) => <Text key={i} style={[s.text, { marginTop: 10 }]}>{t}</Text>)}
+                </NoticeCard>
+              )}
               {sysLine && <SystemLine text={sysLine} />}
               {brief && <BriefCard brief={brief} createdAt={message.createdAt} width={Math.min(Dimensions.get('window').width * 0.78, 420)} />}
-              {!brief && message.type === 'TEXT' && message.format !== 'html' && jarvisParts?.segments.length > 0 && (
+              {mailDigest && <MailCard only={mailDigest} width={Math.min(Dimensions.get('window').width * 0.78, 420) - 31} />}
+              {!brief && !mailDigest && !notice && message.type === 'TEXT' && message.format !== 'html' && jarvisParts?.segments.length > 0 && (
                 // the email digest: each item with its own Approve / ✏️ right under it
                 <>
                   {jarvisParts.segments.map((seg, i) => (seg.action

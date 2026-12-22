@@ -8,6 +8,7 @@ import { useTheme } from '../../contexts/ThemeContext';
 import { serif } from '../../theme/fonts';
 import { palettes, paletteOrder } from '../../theme/colors';
 import { checkForAppUpdate, describeCurrentVersion } from '../../utils/appUpdates';
+import ReportProblem from '../../components/common/ReportProblem';
 import { useAuth } from '../../contexts/AuthContext';
 import { getPlannerPrefs, setPlannerPrefs } from '../../api/chat.api';
 import { getFeedUrl, setFeedUrl, normaliseFeedUrl, googleEvents } from '../../utils/googleFeed';
@@ -19,6 +20,7 @@ export default function SettingsScreen({ navigation }) {
   const { user, logout } = useAuth();
   const [remindHour, setRemindHour] = useState(undefined); // undefined = loading, null = off
   const [hourPicker, setHourPicker] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [gUrl, setGUrl] = useState('');          // saved link ('' = none)
   const [gEdit, setGEdit] = useState(null);      // text being edited, or null when the box is closed
   const [gBusy, setGBusy] = useState(false);
@@ -103,6 +105,7 @@ export default function SettingsScreen({ navigation }) {
     {
       title: 'Troubleshooting',
       items: [
+        { icon: 'camera-outline', label: 'Report a problem', onPress: () => setReportOpen(true) },
         { icon: 'bug-outline', label: 'Debug Log', onPress: () => navigation.navigate('DebugLog') },
       ],
     },
@@ -159,6 +162,7 @@ export default function SettingsScreen({ navigation }) {
 
         <Text style={s.version}>FamilyChat · {describeCurrentVersion()}</Text>
       </ScrollView>
+      <ReportProblem visible={reportOpen} onClose={() => setReportOpen(false)} screenHint="Settings" />
       <Modal visible={hourPicker} transparent animationType="fade" onRequestClose={() => setHourPicker(false)}>
         <TouchableOpacity activeOpacity={1} onPress={() => setHourPicker(false)} style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.45)', justifyContent: 'center', padding: 28 }}>
           <View style={{ backgroundColor: colors.surface, borderRadius: 16, padding: 8 }}>

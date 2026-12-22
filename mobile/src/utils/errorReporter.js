@@ -74,3 +74,18 @@ export const reportError = async ({ message, stack, kind = 'error', auto = true,
     catch { await writeQueue([...(await readQueue()), report]); return false; }
   } catch { return false; }
 };
+
+/** "Report a problem": the person's comment plus up to 3 screenshots (already shrunk, base64). Throws so the screen can say what went wrong. */
+export const sendProblemReport = async ({ note, shots = [], screen = null }) => {
+  const logs = await getLogs().catch(() => []);
+  const log = logs.slice(0, 40).reverse().map((l) => scrub(`${l.ts.slice(11, 19)} ${l.level} ${l.message}`).slice(0, 500));
+  const report = {
+    source: 'mobile', kind: 'manual', auto: false, message: 'Problem report',
+    screen: screen || currentScreen(), updateId: Updates.updateId || null,
+    appVersion: Updates.createdAt ? `ota ${new Date(Updates.createdAt).toISOString().slice(0, 10)}` : 'embedded',
+    device: device(), log, note: note ? scrub(note).slice(0, 1500) : null,
+  };
+  const { data, error } = await supabase.rpc('fc_report_problem', { p_report: report, p_shots: shots });
+  if (error) throw error;
+  return data;
+};

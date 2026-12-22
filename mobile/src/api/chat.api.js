@@ -301,6 +301,7 @@ export const jarvisCloseWaiting = async (id) => rpc('fc_jarvis_waiting_close', {
 export const jarvisDeleteReminder = async (id) => rpc('fc_jarvis_delete_reminder', { p_id: id });
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
 export const jarvisActionStatus = async (actionId) => rpc('fc_jarvis_action_status', { p_action_id: actionId });
+export const jarvisActionLabel = async (actionId) => rpc('fc_jarvis_action_label', { p_action_id: actionId });
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
 export const jarvisUsage = async () => rpc('fc_jarvis_usage');
 // ✏️ on a suggestion: tell Jarvis what else to do (goes into the Jarvis chat as your own message)

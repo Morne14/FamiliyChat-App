@@ -45,7 +45,15 @@ const NOTICE = {
   '🔗': { tone: 'todo', title: 'Google connected' },
   '🔌': { tone: 'overdue', title: 'Needs attention' },
   '🚨': { tone: 'overdue', title: 'Home alert' },
+  '🏁': { tone: 'tomorrow', title: 'Day wrap-up' },
+  '⏳': { tone: 'reminders', title: 'Still open today' },
+  '⚠️': { tone: 'overdue', title: 'Overdue' },
+  '🍽': { tone: 'dinner', title: 'Dinner' },
+  '📅': { tone: 'schedule', title: 'Meeting' },
+  '📝': { tone: 'todo', title: 'Meeting notes' },
 };
+// these put the whole first line in the title ("Still open today (2)"), not "Title: text"
+const WHOLE_TITLE = new Set(['⏳', '⚠️', '🍽', '📅', '📝']);
 const SYSTEM_LINE = /^(That request expired\.|Cancelled\. Nothing was done\.|You've switched me off\.)/;
 
 export function parseSystemLine(text) {
@@ -55,13 +63,14 @@ export function parseSystemLine(text) {
 
 export function parseNotice(text) {
   const lines = String(text || '').split('\n').map((l) => l.replace(/\s+$/, ''));
-  const m = lines[0]?.match(/^(⏰|👋|🌙|🔗|🔌|🚨)\s*(.*)$/u);
+  const m = lines[0]?.match(/^(⏰|👋|🌙|🔗|🔌|🚨|🏁|⏳|⚠️|🍽|📅|📝)\s*(.*)$/u);
   if (!m || lines.length > 30) return null;
   const def = NOTICE[m[1]];
   let title = def.title, body = [];
   const rest = m[2].trim();
   const c = rest.indexOf(': ');
-  if (m[1] === '🚨' || m[1] === '⏰' && c < 0) body.push(rest.replace(/^Reminder:\s*/, ''));
+  if (WHOLE_TITLE.has(m[1])) title = rest || title;
+  else if (m[1] === '🚨' || m[1] === '⏰' && c < 0) body.push(rest.replace(/^Reminder:\s*/, ''));
   else if (rest.endsWith(':')) title = rest.slice(0, -1);
   else if (c > 0 && c < 60) { title = rest.slice(0, c); body.push(rest.slice(c + 2)); }
   else if (m[1] === '🔗' || m[1] === '🔌') title = rest || title;
