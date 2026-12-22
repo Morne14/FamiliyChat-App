@@ -409,6 +409,8 @@ async function handle(jobId: number) {
       reply = res.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("").trim();
       // cut off mid-answer: any half-written tool call is dropped, so say so instead of going quiet
       if (res.stop_reason === "max_tokens") { stuck = false; reply ||= "Whoa, that was a lot at once and I ran out of room 😅 Could you give it to me in smaller bites?"; break; }
+      // declined: say so (it can come back with no text, which would otherwise read as "Done")
+      if (res.stop_reason === "refusal") { stuck = false; reply = "Sorry, I can't help with that one. Try asking it another way, or ask me something else."; break; }
       if (res.stop_reason !== "tool_use") { stuck = false; break; }
       messages.push({ role: "assistant", content: res.content });
       const results = [];
