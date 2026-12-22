@@ -1,3 +1,4 @@
+import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Switch } from 'react-native';
 import { useTheme } from '../../contexts/ThemeContext';
@@ -93,11 +94,11 @@ export default function JarvisApproval({ actionId, canNote }) {
               <Text style={[st.btnText, { color: onColor(colors.primary) }]}>{label || 'Approve'}</Text>
             </TouchableOpacity>
             <TouchableOpacity accessibilityRole="button" style={[st.btn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => decide(false)}>
-              <Text style={[st.btnText, { color: colors.text }]}>Cancel</Text>
+              <Ionicons name="close" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
             {canNote && (
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add a note for Jarvis" style={[st.btn, st.noteBtn, { borderColor: colors.border }]} onPress={() => setNoteOpen((x) => !x)}>
-                <Text style={[st.btnText, { color: colors.text }]}>✏️ Something else</Text>
+                <Ionicons name="create-outline" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>Something else</Text>
               </TouchableOpacity>
             )}
           </>
@@ -130,7 +131,7 @@ const st = StyleSheet.create({
   optsBody: { fontSize: 14, lineHeight: 20 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
   chip: { borderWidth: 1, borderRadius: 14, paddingVertical: 5, paddingHorizontal: 12 },
-  btn: { paddingVertical: 7, paddingHorizontal: 16, borderRadius: 16 },
+  btn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 7, paddingHorizontal: 14, borderRadius: 16 },
   noteBtn: { borderWidth: 1, paddingHorizontal: 12 },
   btnText: { color: '#fff', fontWeight: '600', fontSize: 14 },
   result: { marginTop: 6, fontSize: 13, fontStyle: 'italic' },
