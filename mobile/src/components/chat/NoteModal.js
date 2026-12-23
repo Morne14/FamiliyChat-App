@@ -6,7 +6,7 @@ import { onColor } from '../../utils/onColor';
 // "✏️ Something else": a full-screen box to tell Jarvis what else to do with an item. One shared component, so every pencil
 // behaves the same: it opens on its own screen and pads itself by the keyboard height (a Modal on Android is not resized by
 // the keyboard), so you can always see what you type.
-export default function NoteModal({ visible, onClose, onSend, title = 'Something else', hint, placeholder = 'e.g. reply saying yes · move it to Friday · archive it' }) {
+export default function NoteModal({ visible, onClose, onSend, title = 'Something else', hint, placeholder = 'e.g. reply saying yes · move it to Friday · archive it', maxLength = 1000 }) {
   const { colors } = useTheme();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -37,7 +37,7 @@ export default function NoteModal({ visible, onClose, onSend, title = 'Something
         <View style={{ padding: 16, flex: 1 }}>
           {!!hint && <Text style={{ color: colors.textSecondary, fontSize: 13, marginBottom: 8 }} numberOfLines={3}>{hint}</Text>}
           <TextInput
-            style={[s.input, { color: colors.text, borderColor: colors.border }]} value={text} onChangeText={setText} autoFocus multiline maxLength={1000}
+            style={[s.input, { color: colors.text, borderColor: colors.border }]} value={text} onChangeText={setText} autoFocus multiline maxLength={maxLength}
             placeholder={placeholder} placeholderTextColor={colors.textSecondary} textAlignVertical="top" accessibilityLabel="Note for Jarvis"
           />
         </View>

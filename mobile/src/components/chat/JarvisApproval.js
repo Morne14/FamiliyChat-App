@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, ActivityIndicator, StyleSheet, Alert, Switch } from 'react-native';
 import NoteModal from './NoteModal';
 import { useTheme } from '../../contexts/ThemeContext';
-import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisActionLabel, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet } from '../../api/chat.api';
+import { jarvisDecide, jarvisNote, jarvisActionStatus, jarvisActionLabel, jarvisEmailPreview, jarvisEmailPick, jarvisRecapTasksSet, jarvisTaskSnooze } from '../../api/chat.api';
 import EmailPreview from './EmailPreview';
 import EmailTextEdit from './EmailTextEdit';
 import { onColor } from '../../utils/onColor';
@@ -36,7 +36,9 @@ export default function JarvisApproval({ actionId, canNote }) {
     return () => { on = false; };
   }, [actionId]);
   const [email, setEmail] = useState(null);
-  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap || p?.body) setEmail(p); }).catch(() => {});
+  // Approve waits until we know whether this sends an email, so nobody approves one without seeing who it goes to
+  const [check, setCheck] = useState('loading');
+  const loadEmail = () => jarvisEmailPreview(actionId).then((p) => { if (p?.recap || p?.body || p?.to) setEmail(p); setCheck('ok'); }).catch(() => setCheck((c) => (c === 'ok' ? c : 'error')));
   useEffect(() => { if (!known.has(actionId)) loadEmail(); }, [actionId]);
   const [noteOpen, setNoteOpen] = useState(false);
   const [noted, setNoted] = useState(false);
@@ -46,8 +48,15 @@ export default function JarvisApproval({ actionId, canNote }) {
     catch (e) { setStatus(/not found/i.test(e.message) ? 'other' : 'failed'); }
     finally { setBusy(false); }
   };
+  const snooze = async () => {
+    setBusy(true);
+    try { const r = await jarvisTaskSnooze(actionId); const v = r?.status || 'done'; known.set(actionId, v); setStatus(v); }
+    catch (e) { Alert.alert('Jarvis', e.message || 'Could not move it'); }
+    finally { setBusy(false); }
+  };
+  const meeting = label === 'Add meeting notes';
   const sendNote = async (t) => {
-    try { await jarvisNote(actionId, t); setNoted(true); }
+    try { await jarvisNote(actionId, t); setNoted(true); if (meeting) { known.set(actionId, 'done'); setStatus('done'); } }
     catch (e) { Alert.alert('Jarvis', /not found/i.test(e.message) ? 'Only the person who asked can add a note.' : e.message || 'Could not send the note'); throw e; }
   };
   if (status) return <Text style={[st.result, { color: colors.textSecondary }]}>{status === 'other' ? 'Only the person who asked can approve this' : DONE_TEXT[status] || status}</Text>;
@@ -61,38 +70,46 @@ export default function JarvisApproval({ actionId, canNote }) {
             accessibilityLabel="Add my actions to my tasks" />
         </View>
       )}
-      {email && email.status === 'pending' && !email.recap && email.body && !email.options?.length && (
+      {email && email.status === 'pending' && !email.recap && (
         <View style={[st.opts, { borderColor: colors.border }]}>
-          <Text style={[st.optsMeta, { color: colors.textSecondary }]} numberOfLines={2}>To: {email.to}{email.subject ? ` · ${email.subject}` : ''}</Text>
+          <Text style={[st.optsMeta, { color: colors.textSecondary }]}>
+            {email.account ? `From: ${email.account}\n` : ''}To: <Text style={{ color: colors.text, fontWeight: '700' }}>{email.to}</Text>
+            {email.cc ? <Text>{'\n'}Cc: <Text style={{ color: colors.text, fontWeight: '700' }}>{email.cc}</Text></Text> : null}
+            {'\n'}Subject: {email.subject || '(no subject)'}
+          </Text>
           <Text style={[st.optsBody, { color: colors.text }]}>{email.body}</Text>
-        </View>
-      )}
-      {email && email.status === 'pending' && !email.recap && email.options?.length > 0 && (
-        <View style={[st.opts, { borderColor: colors.border }]}>
-          <Text style={[st.optsMeta, { color: colors.textSecondary }]} numberOfLines={2}>To: {email.to}{email.subject ? ` · ${email.subject}` : ''}</Text>
-          <Text style={[st.optsBody, { color: colors.text }]}>{email.body}</Text>
-          <View style={st.chips}>
-            {email.options.map((o, i) => (
+          {email.options?.length > 0 && <View style={st.chips}>
+            {(email.options || []).map((o, i) => (
               <TouchableOpacity key={i} accessibilityRole="button" accessibilityLabel={`Use the ${o.label} wording`}
                 onPress={() => jarvisEmailPick(actionId, i).then(loadEmail).catch((e) => Alert.alert('Jarvis', e.message || 'Could not change the wording'))}
                 style={[st.chip, { borderColor: email.pick === i ? colors.primary : colors.border, backgroundColor: email.pick === i ? colors.primary : 'transparent' }]}>
                 <Text style={{ color: email.pick === i ? onColor(colors.primary) : colors.text, fontSize: 13, fontWeight: '600' }}>{o.label}</Text>
               </TouchableOpacity>
             ))}
-          </View>
+          </View>}
         </View>
+      )}
+      {check === 'error' && (
+        <TouchableOpacity accessibilityRole="button" onPress={() => { setCheck('loading'); loadEmail(); }}>
+          <Text style={[st.result, { color: colors.textSecondary }]}>Couldn’t load the details. Tap to try again.</Text>
+        </TouchableOpacity>
       )}
       {email && email.status === 'pending' && !email.recap && !!email.body && <EmailTextEdit actionId={actionId} preview={email} onChanged={loadEmail} />}
       <View style={st.row}>
         {busy ? <ActivityIndicator color={colors.primary} /> : (
           <>
-            <TouchableOpacity accessibilityRole="button" accessibilityLabel={label || 'Approve'} style={[st.btn, { backgroundColor: colors.primary }]} onPress={() => decide(true)}>
+            <TouchableOpacity accessibilityRole="button" accessibilityLabel={label || 'Approve'} disabled={check !== 'ok'} style={[st.btn, { backgroundColor: colors.primary, opacity: check === 'ok' ? 1 : 0.5 }]} onPress={() => (meeting ? setNoteOpen(true) : decide(true))}>
               <Text style={[st.btnText, { color: onColor(colors.primary) }]}>{label || 'Approve'}</Text>
             </TouchableOpacity>
+            {label === 'Mark done' && (
+              <TouchableOpacity accessibilityRole="button" accessibilityLabel="Move it one hour" style={[st.btn, { borderWidth: 1, borderColor: colors.border }]} onPress={snooze}>
+                <Ionicons name="time-outline" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>In 1 hour</Text>
+              </TouchableOpacity>
+            )}
             <TouchableOpacity accessibilityRole="button" style={[st.btn, { borderWidth: 1, borderColor: colors.border }]} onPress={() => decide(false)}>
               <Ionicons name="close" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>Cancel</Text>
             </TouchableOpacity>
-            {canNote && !email && (
+            {canNote && !email && !meeting && (
               <TouchableOpacity accessibilityRole="button" accessibilityLabel="Add a note for Jarvis" style={[st.btn, st.noteBtn, { borderColor: colors.border }]} onPress={() => setNoteOpen((x) => !x)}>
                 <Ionicons name="create-outline" size={15} color={colors.text} /><Text style={[st.btnText, { color: colors.text }]}>Something else</Text>
               </TouchableOpacity>
@@ -101,7 +118,8 @@ export default function JarvisApproval({ actionId, canNote }) {
         )}
       </View>
       {noted && <Text style={[st.result, { color: colors.textSecondary }]}>✏️ Sent to Jarvis</Text>}
-      <NoteModal visible={noteOpen} onClose={() => setNoteOpen(false)} onSend={sendNote} />
+      <NoteModal visible={noteOpen} onClose={() => setNoteOpen(false)} onSend={sendNote}
+        {...(meeting ? { title: 'Meeting notes', placeholder: 'Paste or type your notes. I’ll turn the actions into tasks.', maxLength: 8000 } : {})} />
     </View>
   );
 }

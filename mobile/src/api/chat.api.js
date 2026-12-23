@@ -312,6 +312,7 @@ export const mailWidget = async () => rpc('fc_mail_widget');
 export const mailSnooze = async (actionId, days) => rpc('fc_mail_snooze', { p_action_id: actionId, p_days: days });
 export const jarvisEmailPick = async (actionId, idx) => rpc('fc_jarvis_email_pick', { p_action_id: actionId, p_idx: idx });
 export const jarvisRecapTasksSet = async (actionId, on) => rpc('fc_jarvis_recap_tasks_set', { p_action_id: actionId, p_on: on });
+export const jarvisTaskSnooze = async (actionId) => rpc('fc_jarvis_task_snooze', { p_action_id: actionId });
 export const jarvisNote = async (actionId, note) => rpc('fc_jarvis_note', { p_action_id: actionId, p_note: note });
 // Jarvis puts [[jarvis-action:ID]] at the end of a reply that needs Approve. Split it out for display.
 export const splitJarvisMarkers = (text) => {

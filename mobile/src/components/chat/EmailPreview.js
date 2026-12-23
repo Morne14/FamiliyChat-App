@@ -66,7 +66,7 @@ export default function EmailPreview({ actionId, preview, onChanged }) {
   );
   return (
     <View style={{ marginTop: 6 }}>
-      <Text style={[st.meta, { color: colors.textSecondary }]}>To: {preview.to}{'\n'}Subject: {preview.subject}</Text>
+      <Text style={[st.meta, { color: colors.textSecondary }]}>{preview.account ? `From: ${preview.account}\n` : ''}To: {preview.to}{preview.cc ? `\nCc: ${preview.cc}` : ''}{'\n'}Subject: {preview.subject}</Text>
       <View style={st.card}>
         <View style={st.head}>
           <Text style={st.headSmall}>MEETING RECAP</Text>

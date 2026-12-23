@@ -4,11 +4,10 @@ import { useSignedUrl } from '../utils/media';
 import { getMessagePreview } from '../utils/formatters';
 import { parseBotHtml } from '../utils/richText';
 import JarvisCard, { jarvisCardFor } from './JarvisCard';
+import JarvisApproval from './JarvisApproval';
 import { saveMedia, fileNameFor } from '../utils/download';
-import { jarvisAsk, jarvisDecide, splitJarvisMarkers, homeAlertPhoto, JARVIS_ID } from '../api/chat.api';
+import { jarvisAsk, splitJarvisMarkers, homeAlertPhoto, JARVIS_ID } from '../api/chat.api';
 
-const DECIDED = { done: '✓ Approved', cancelled: 'Cancelled', expired: 'Expired', denied: 'Not allowed', failed: 'Didn’t work', other: 'Only the person who asked can approve this' };
-// Approve / Cancel under a Jarvis reply that wants to do something. The server checks who may decide.
 // camera picture attached to a home alert ([[jarvis-photo:ID]]); adults only, kept 30 days
 function JarvisPhoto({ photoId }) {
   const [p, setP] = useState(null);
@@ -35,24 +34,6 @@ function JarvisPhoto({ photoId }) {
         </div>
       )}
     </>
-  );
-}
-
-function JarvisApproval({ actionId }) {
-  const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState(null);
-  const decide = async (approve) => {
-    setBusy(true);
-    try { const r = await jarvisDecide(actionId, approve); setStatus(r?.status || 'done'); }
-    catch (e) { setStatus(/not found/i.test(e.message) ? 'other' : 'failed'); }
-    setBusy(false);
-  };
-  if (status) return <div className="forwarded" style={{ marginTop: 6 }}>{DECIDED[status] || status}</div>;
-  return (
-    <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
-      <button className="jarvis-btn primary" disabled={busy} onClick={() => decide(true)}>Approve</button>
-      <button className="jarvis-btn" disabled={busy} onClick={() => decide(false)}>Cancel</button>
-    </div>
   );
 }
 

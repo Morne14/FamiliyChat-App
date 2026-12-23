@@ -82,7 +82,7 @@ export function parseNotice(text) {
     if (!l) continue;
     if (l.startsWith('•')) {
       const b = l.replace(/^•\s*/, '');
-      const t = b.match(/^(\d{1,2}:\d{2})\s+(.*)$/);
+      const t = b.match(/^(\d{1,2}:\d{2})\s+(?:·\s+)?(.*)$/);
       rows.push(t ? { when: t[1], title: t[2] } : { when: '', title: b });
     } else paras.push(l);
   }

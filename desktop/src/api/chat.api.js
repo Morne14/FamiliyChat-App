@@ -268,6 +268,14 @@ export const JARVIS_ID = 'jarvis';
 export const jarvisAsk = async (messageId, question) => rpc('fc_jarvis_ask', { p_message_id: messageId, p_question: question || null });
 export const jarvisDecide = async (actionId, approve) => rpc('fc_jarvis_decide', { p_action_id: actionId, p_approve: approve });
 export const jarvisOpenChat = async () => rpc('fc_jarvis_open_chat');
+export const jarvisActionStatus = async (actionId) => rpc('fc_jarvis_action_status', { p_action_id: actionId });
+export const jarvisActionLabel = async (actionId) => rpc('fc_jarvis_action_label', { p_action_id: actionId });
+export const jarvisEmailPreview = async (actionId) => rpc('fc_jarvis_email_preview', { p_action_id: actionId });
+export const jarvisEmailPick = async (actionId, idx) => rpc('fc_jarvis_email_pick', { p_action_id: actionId, p_idx: idx });
+export const jarvisEmailTextEdit = async (actionId, to, subject, body) => rpc('fc_jarvis_email_text_edit', { p_action_id: actionId, p_to: to, p_subject: subject, p_body: body });
+export const jarvisRecapTasksSet = async (actionId, on) => rpc('fc_jarvis_recap_tasks_set', { p_action_id: actionId, p_on: on });
+export const jarvisNote = async (actionId, note) => rpc('fc_jarvis_note', { p_action_id: actionId, p_note: note });
+export const jarvisTaskSnooze = async (actionId) => rpc('fc_jarvis_task_snooze', { p_action_id: actionId });
 export const splitJarvisMarkers = (text) => {
   const actions = [], photos = [];
   const clean = String(text || '')
