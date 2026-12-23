@@ -59,7 +59,16 @@ export default function TaskBoard({ view: initialView = 'mine', listId: initialL
     const t = { ...parsed };
     if (!t.listId) t.listId = view === 'list' ? listId : undefined;
     setText('');
-    try { await taskUpsert(t); syncTaskReminders(); load(); }
+    try {
+      try { await taskUpsert(t); }
+      catch (e) {
+        // the list was deleted while it was still on screen: keep the task, in the default list
+        if (!t.listId || !/List not found/.test(e.message)) throw e;
+        await taskUpsert({ ...t, listId: undefined });
+        Alert.alert('Saved to My tasks', 'That list no longer exists.');
+      }
+      syncTaskReminders(); load();
+    }
     catch (e) { setText(text); Alert.alert('Could not add', e.message); }
   };
   const more = () => { setSheet({ ...(parsed || {}), listId: parsed?.listId || (view === 'list' ? listId : undefined) }); setText(''); };
