@@ -56,7 +56,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok((await list({ search: "o'brien & (x" })).recipes, 'odd characters in search don’t break it');
     await as(MORNE); await rpc('fc_recipe_favorite($1,true)', [id]);
     let fav = await list({ fav: true }); ok(fav.recipes.length === 1 && fav.recipes[0].favorite, 'favourites: only mine');
-    await as(CHANEL); ok((await list({ fav: true })).recipes.length === 0, 'Morne’s favourite isn’t Chanel’s');
+    await as(CHANEL); ok(!(await list({ fav: true })).recipes.some((x) => x.id === id), 'Morne’s favourite isn’t Chanel’s');
 
     console.log('I made it');
     await rpc(`fc_recipe_cooked($1,5,'Perfect',null)`, [id]); await as(MORNE); await rpc(`fc_recipe_cooked($1,3,'less salt next time',null)`, [id]);

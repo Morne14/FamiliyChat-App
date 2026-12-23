@@ -53,7 +53,7 @@ globalThis.EdgeRuntime = { waitUntil: (p) => pending.push(p) };
 let src = fs.readFileSync(path.join(here, '../supabase/functions/jarvis/index.ts'), 'utf8')
   .replace(/^import Anthropic from .*$/m, 'const Anthropic = globalThis.__fakes.Anthropic;')
   .replace(/^import \{ createClient \} from .*$/m, 'const createClient = globalThis.__fakes.createClient;')
-  .replace(/from "\.\.\/_shared\/google\.ts"/, 'from ' + JSON.stringify(pathToFileURL(path.join(here, '../supabase/functions/_shared/google.ts')).href));
+  .replace(/from "\.\.\/_shared\/([\w-]+\.ts)"/g, (_, f) => 'from ' + JSON.stringify(pathToFileURL(path.join(here, '../supabase/functions/_shared', f)).href));
 const tmp = path.join(os.tmpdir(), `jarvis-fn-${process.pid}.ts`);
 fs.writeFileSync(tmp, src);
 await import(pathToFileURL(tmp).href);
@@ -73,6 +73,7 @@ const toolNames = (req) => (req.tools || []).map((t) => t.name);
 await c.query('begin');
 try {
   await c.query(`update familychat."JarvisConfig" set value='http://fake/jarvis' where key='function_url'`);  // so jobs queue instead of "not switched on"
+  await c.query(`update familychat."JarvisSettings" set enabled=true where "userId" = any($1)`, [[MORNE, CHANEL, KAYLEE]]);   // real opt-outs don't break the test (rolled back)
   const dmM = (await one(`select familychat.jarvis_dm($1) v`, [MORNE])).v, dmC = (await one(`select familychat.jarvis_dm($1) v`, [CHANEL])).v, dmK = (await one(`select familychat.jarvis_dm($1) v`, [KAYLEE])).v;
   const grp = (await one(`select c.id from familychat."Conversation" c join familychat."ConversationParticipant" p on p."conversationId"=c.id and p."userId"=$1 and p."leftAt" is null where c."isGroup" limit 1`, [CHANEL])).id;
   await c.query(`insert into familychat."JarvisMemory"("userId",fact) values($1,'Morne private memory XYZ')`, [MORNE]);

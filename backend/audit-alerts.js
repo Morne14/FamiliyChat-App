@@ -19,6 +19,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
   const TZ = k === 0 ? 'Etc/UTC' : `Etc/GMT${k > 0 ? '-' : '+'}${Math.abs(k)}`;      // Etc/GMT-5 means UTC+5
   const dm = async () => (await one(`select familychat.jarvis_dm($1) v`, [MORNE])).v;
   const since = async (t0) => { await sys(); return (await q(`select content from familychat."Message" where "conversationId"=$1 and "senderId"='jarvis' and "createdAt" >= $2 order by "createdAt"`, [await dm(), t0])).map((r) => r.content); };
+  const under = async (id) => { await sys(); return (await q(`select content from familychat."Message" where "conversationId"=$1 and position($2 in content) > 0`, [await dm(), id])).map((r) => r.content).join('\n'); };
   const run = async (force = true) => { await sys(); return (await one(`select familychat.jarvis_alerts_for($1,$2) n`, [MORNE, force])).n; };
   const localDate = async (d) => (await one(`select to_char((now() at time zone $1)::date + $2::int, 'YYYY-MM-DD') d`, [TZ, d])).d;
 
@@ -28,6 +29,11 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await c.query(`update familychat."User" set "timeZone"='America/Toronto' where id = any($1)`, [[CHANEL, KAYLEE]]);
     await c.query(`delete from familychat."JarvisAlertLog"`);
     await c.query(`delete from familychat."MealPlan"`);
+    // start from a clean slate (all rolled back): real open tasks and pending buttons would change the counts below
+    await c.query(`update familychat."Task" set "doneAt"=now() - interval '60 days' where "doneAt" is null`);
+    await c.query(`update familychat."JarvisAction" set status='cancelled' where "userId"=$1 and status='pending'`, [MORNE]);
+    // the daily limit is 10; pretend 5 were already sent today so it is reached during this run
+    await c.query(`insert into familychat."JarvisAlertLog"("userId", key, kind, sent) select $1, 'audit-filler-' || g, 'task_soon', true from generate_series(1,5) g`, [MORNE]);
     const now = (await one(`select (now() at time zone $1)::time t`, [TZ])).t;
     console.log(`  (testing at local ${now.slice(0, 5)} in ${TZ})`);
 
@@ -69,13 +75,13 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     const msgs = await since(t0);
     const has = (re) => msgs.some((m) => re.test(m));
     if (process.env.SHOW) console.log('\n' + msgs.map((m) => m.replace(/ ?\[\[jarvis-action:[^\]]+\]\]/, '  [Approve]')).join('\n---\n') + '\n');
-    ok(has(/^⏰ Starting in 3\d min\n• \d\d:\d\d · Prep slides\n\n2 of 3 steps still open\.$/), 'task soon: steps still open');
+    ok(has(/^⏰ Starting in 3\d min\n• \d\d:\d\d · Prep slides\n\n2 of 3 steps still open\.\n\nTap “Mark done” when finished, or ✏️ to change it\. \[\[jarvis-action:[0-9a-f-]{36}\]\]$/), 'task soon: steps still open');
     ok(!has(/Relaxed thing/), 'task soon: nothing for a normal task with no steps');
-    ok(has(/^⚠️ Overdue \(1\)\n• \w{3} \d\d \w{3} · Old bill\n\nApprove moves them all to tomorrow\. \[\[jarvis-action:[0-9a-f-]{36}\]\]$/), 'overdue: list + Approve button');
+    ok(has(/^⚠️ Overdue \(1\)\n• \w{3} \d\d \w{3} · Old bill\n\nTap “Move to tomorrow” to move them all, or ✏️ to tell me what else\. \[\[jarvis-action:[0-9a-f-]{36}\]\]$/), 'overdue: list + Approve button');
     ok(has(/^✅ Done by Chanel\n• Pay hydro$/), 'Chanel finished a task Morne gave her');
     ok(has(/^🎂 Birthday \w+day\n• \w{3} \d\d \w{3} · Mom’s birthday\n\nApprove adds a gift \/ card task for \w+\. \[\[jarvis-action:/), 'calendar birthday in 2 days + gift-task button');
     const capped = (await one(`select count(*)::int n from familychat."JarvisAlertLog" where "userId"=$1 and not sent`, [MORNE])).n;
-    ok(n1 === 5 + (has(/^🌙/) ? 1 : 0) && capped >= 1, 'daily limit: 5 alerts (+ evening), the rest held back', `sent ${n1}, held ${capped}`);
+    ok(n1 === 5 + (has(/^🌙/) ? 1 : 0) && capped >= 1, 'daily limit: stops at 10 a day (+ evening), the rest held back', `sent ${n1}, held ${capped}`);
     ok(has(/^🌙 Tomorrow, [^\n]+\n[\s\S]*✅ Tasks \(\d+\)\n[\s\S]*• All day · Tomorrow thing/), 'evening preview of tomorrow');
     ok(await run() === 0, 'running again sends nothing twice');
 
@@ -98,15 +104,14 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok((await one(`select status from familychat."JarvisAction" where id=$1`, [act.id])).status === 'pending', 'housekeeping leaves a 3-hour-old alert button alone');
     await as(MORNE);
     const d = await rpc('fc_jarvis_decide($1,$2)', [act.id, true]);
-    const after = await since(t1);
-    ok(d.status === 'done' && after.some((m) => /^✅ Moved to tomorrow\n• 1 task$/.test(m)), 'Approve moves overdue to tomorrow, says so', JSON.stringify(d));
+    ok(d.status === 'done' && /✅ Moved to tomorrow\n• 1 task$/.test(await under(act.id)), 'Approve moves overdue to tomorrow, says so', JSON.stringify(d));
     await sys();
     const gift = await one(`select id from familychat."JarvisAction" where "userId"=$1 and tool='create_task' and status='pending' limit 1`, [MORNE]);
     await as(MORNE); await rpc('fc_jarvis_decide($1,$2)', [gift.id, true]);
     await sys();
     const giftTask = await one(`select title, priority from familychat."Task" where title like 'Gift / card:%' order by "createdAt" desc limit 1`);
     ok(giftTask && giftTask.priority === 2, 'Approve creates the gift task', JSON.stringify(giftTask));
-    ok((await since(t1)).some((m) => /^✅ Added to your tasks\n• Gift \/ card: /.test(m)), 'gift confirmation names the task');
+    ok(/✅ Added to your tasks\n• Gift \/ card: /.test(await under(gift.id)), 'gift confirmation names the task');
     if (process.env.SHOW) console.log('\n' + (await since(t1)).map((m) => m.replace(/ ?\[\[jarvis-action:[^\]]+\]\]/, '  [Approve]')).join('\n---\n') + '\n');
 
     console.log('Who gets them');
@@ -122,7 +127,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     ok(await run(false) === 0, 'quiet hours: nothing sent');
     await as(CHANEL);
     const ch = await rpc('fc_jarvis_alert_settings()', []);
-    ok(ch.alerts === false && ch.kinds.length === 7, 'Chanel sees her own settings (off, all types ready)');
+    ok(ch.alerts === false && ch.kinds.length >= 7, 'Chanel sees her own settings (off, all types ready)');
   } catch (e) { fail++; console.log('  ✗ crashed:', e.message); }
   finally { await c.query('rollback'); await c.end(); }
   console.log(`\n${pass} passed, ${fail} failed`); process.exit(fail ? 1 : 0);

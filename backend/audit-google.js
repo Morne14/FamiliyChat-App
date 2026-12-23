@@ -182,6 +182,7 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await as(MORNE);
     ok((await rpc('fc_google_status()')).canAct === true, 'status: replies allowed after reconnecting with gmail.modify');
     await sys();
+    await c.query(`update familychat."JarvisAction" set status='cancelled' where "userId"=$1 and tool='gmail_send' and status='pending'`, [MORNE]);   // ignore real drafts (rolled back)
     s1 = await mkSend(); const s2 = await mkSend();
     await asRole('service_role');
     ok(await rpc('google_supersede($1)', [s2]) === 1, 'a newer draft replaces the older one');

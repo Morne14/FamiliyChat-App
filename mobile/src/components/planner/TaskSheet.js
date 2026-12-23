@@ -27,7 +27,8 @@ export default function TaskSheet({ task, lists = [], people = [], onClose, onSa
   const [busy, setBusy] = useState(false);
   const [newItem, setNewItem] = useState('');
   useEffect(() => {
-    if (!t.listId && lists.length) setT((x) => ({ ...x, listId: (lists.find((l) => l.scope === 'PRIVATE') || lists[0]).id }));
+    // a new task may arrive with a list that has since been deleted: fall back to a real one
+    if (lists.length && (!t.listId || (isNew && !lists.some((l) => l.id === t.listId)))) setT((x) => ({ ...x, listId: (lists.find((l) => l.scope === 'PRIVATE') || lists[0]).id }));
   }, [lists]); // eslint-disable-line
 
   const set = (k, v) => setT((x) => ({ ...x, [k]: v }));

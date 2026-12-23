@@ -121,8 +121,9 @@ const ok = (cond, name, extra) => { if (cond) { pass++; console.log('  ✓', nam
     await q('select familychat.home_watchdog()');
     ok(await jarvisMsgs(CHANEL, '📴%') === 1, 'hub silent 2+ min → offline alert');
     await as(CHANEL); ok((await rpc(`fc_home_command($1,'turn_off','{}'::jsonb,null)`, [dev.light.id])).error === 'The home hub is offline', 'commands refused while offline');
+    await svc(); const okBefore = await jarvisMsgs(CHANEL, '✅%');   // earlier real messages don't count
     await anon(); await rpc(`fc_home_bridge_sync($1,$2::jsonb)`, [T, JSON.stringify(states())]);
-    await svc(); ok(await jarvisMsgs(CHANEL, '✅%') === 1, 'back online → alert');
+    await svc(); ok(await jarvisMsgs(CHANEL, '✅%') - okBefore === 1, 'back online → alert');
     const hs = (await one('select familychat.jarvis_home_status() r')).r;
     ok(hs.alarm === 'Disarmed' && hs.hubs.some((h) => h.name === 'Test house' && h.online), "Jarvis's home_status reads the real house", JSON.stringify(hs).slice(0, 120));
     await c.query(`update familychat."HomeCommand" set "createdAt"=now()-interval '2 minutes', status='queued' where "deviceId"=$1`, [dev.lock.id]);
