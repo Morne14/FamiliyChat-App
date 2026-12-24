@@ -27,7 +27,7 @@ BEGIN
   END IF;
 
   INSERT INTO "JarvisAction" ("userId", "conversationId", tool, input, status, "expiresAt")
-  VALUES (v_me, a."conversationId", 'gmail_trash', jsonb_build_object('ids', jsonb_build_array(v_mail), 'account', v_acct), 'pending', now() + interval '10 minutes')
+  VALUES (v_me, a."conversationId", 'gmail_trash', jsonb_build_object('ids', jsonb_build_array(v_mail), 'account', v_acct, 'mail_action', a.id), 'pending', now() + interval '10 minutes')
   RETURNING id INTO v_trash;
   v_out := public.fc_jarvis_decide(v_trash, true);
   IF v_out->>'status' IS DISTINCT FROM 'done' THEN RAISE EXCEPTION 'That didn''t work. Nothing was deleted.'; END IF;
@@ -35,12 +35,39 @@ BEGIN
   -- the task suggestion and its drafted reply go with the email
   UPDATE "JarvisAction" SET status = 'cancelled', "decidedAt" = now()
    WHERE "userId" = v_me AND status = 'pending' AND (id = a.id OR (tool = 'gmail_send' AND id = a.input->>'replyAction'));
-  PERFORM familychat.jarvis_result(a.id, a."conversationId", '🗑️ Moved to the Gmail Bin');
+  PERFORM familychat.jarvis_result(a.id, a."conversationId", '🗑️ Moving to the Gmail Bin…');
   RETURN jsonb_build_object('status', 'done');
 END $$;
 
 REVOKE ALL ON FUNCTION public.fc_mail_trash(text) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fc_mail_trash(text) TO authenticated;
+
+-- Google answers later: say "Moved" only when it did, and put the email back on the list when it did not.
+CREATE OR REPLACE FUNCTION public.google_action_done(p_user text, p_conv text, p_text text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER
+SET search_path TO 'familychat', 'public' AS $$
+DECLARE v_conv text := nullif(split_part(coalesce(p_conv, ''), '#', 1), ''); v_action text := nullif(split_part(coalesce(p_conv, ''), '#', 2), '');
+        v_mail "JarvisAction"; v_ok boolean := coalesce(p_text, '') NOT LIKE 'That didn%';
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "GoogleAccount" WHERE "userId" = p_user) THEN RETURN; END IF;
+  v_conv := coalesce(v_conv, familychat.jarvis_dm(p_user));
+  IF v_action IS NOT NULL AND EXISTS (SELECT 1 FROM "JarvisAction" WHERE id = v_action AND "userId" = p_user AND "conversationId" = v_conv) THEN
+    PERFORM familychat.jarvis_result(v_action, v_conv, left(p_text, 2000));
+    -- a Delete from the email dashboard
+    SELECT m.* INTO v_mail FROM "JarvisAction" t JOIN "JarvisAction" m ON m.id = t.input->>'mail_action' AND m."userId" = p_user
+     WHERE t.id = v_action AND t."userId" = p_user AND t.tool = 'gmail_trash';
+    IF FOUND THEN
+      UPDATE "Message" SET content = replace(content, '[[jarvis-action:' || v_mail.id || E']]\n🗑️ Moving to the Gmail Bin…',
+             '[[jarvis-action:' || v_mail.id || E']]' || CASE WHEN v_ok THEN E'\n🗑️ Moved to the Gmail Bin' ELSE '' END), "updatedAt" = now() AT TIME ZONE 'UTC'
+       WHERE "conversationId" = v_conv AND position('[[jarvis-action:' || v_mail.id || ']]' IN content) > 0;
+      IF NOT v_ok THEN
+        UPDATE "JarvisAction" SET status = 'pending', "decidedAt" = NULL, "expiresAt" = greatest("expiresAt", now() + interval '1 day')
+         WHERE "userId" = p_user AND status = 'cancelled' AND (id = v_mail.id OR (tool = 'gmail_send' AND id = v_mail.input->>'replyAction'));
+      END IF;
+    END IF;
+  ELSE
+    PERFORM familychat.jarvis_post(v_conv, left(p_text, 2000));
+  END IF;
+END $$;
 
 -- remember which account each suggestion came from
 DO $p$
