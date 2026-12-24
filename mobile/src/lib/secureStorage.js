@@ -9,9 +9,13 @@ import { logInfo, logError } from '../utils/logger';
 // - An existing login in the old AsyncStorage is moved over on first read, so nobody is logged out by the update.
 // - Login must NEVER depend on the keystore behaving: every secure operation has a time limit, and any failure or
 //   stall drops to AsyncStorage for the rest of the run instead of leaving the app stuck on a spinner.
+// - Supabase asks for the session before EVERY request, so once read or written it is kept in memory. Without that,
+//   one slow keystore read at launch sent the rest of the run's requests signed out ("permission denied").
 const CHUNK = 1800;
-const LIMIT_MS = 4000;
+const LIMIT_MS = 12000;            // some phones take more than 4 s just after start
 let secureBroken = false;
+const memory = new Map();          // key -> value (null = signed out)
+const reading = new Map();         // key -> the one read in progress, shared by everyone who asks meanwhile
 
 const safeKey = (k) => String(k).replace(/[^\w.-]/g, '_');
 
@@ -55,32 +59,55 @@ const removeSecure = async (key) => {
   await SecureStore.deleteItemAsync(`${k}.n`);
 };
 
+// secure store first; an older plain-text login is moved over once and not left behind
+const load = async (key) => {
+  const v = await readSecure(key);
+  if (v != null) return v;
+  const legacy = await AsyncStorage.getItem(key);
+  if (legacy != null && !memory.has(key)) {   // not if a newer login was saved while we were reading
+    await writeSecure(key, legacy);
+    await AsyncStorage.removeItem(key);
+    logInfo('lib/secureStorage.js', 'migrated existing session to secure storage');
+  }
+  return legacy;
+};
+
+const sharedLoad = (key) => {
+  let p = reading.get(key);
+  if (!p) {
+    // the answer is kept even if it arrives after we stopped waiting; a save or sign-out meanwhile wins
+    p = load(key).then((v) => { if (!memory.has(key)) memory.set(key, v); return v; })
+      .finally(() => reading.delete(key));
+    reading.set(key, p);
+  }
+  return p;
+};
+
 export const secureStorage = {
   async getItem(key) {
+    if (memory.has(key)) return memory.get(key);
     if (!secureBroken) {
       try {
-        const v = await withLimit(readSecure(key), 'read');
-        if (v != null) return v;
-        const legacy = await AsyncStorage.getItem(key);
-        if (legacy != null) {
-          await withLimit(writeSecure(key, legacy), 'migrate');   // move an existing login over once…
-          await AsyncStorage.removeItem(key);                      // …and don't leave the plain-text copy behind
-          logInfo('lib/secureStorage.js', 'migrated existing session to secure storage');
-        }
-        return legacy;
+        await withLimit(sharedLoad(key), 'read');
+        return memory.get(key) ?? null;
       } catch (e) {
         markBroken(e, 'getItem');
       }
     }
-    return AsyncStorage.getItem(key);
+    const v = await AsyncStorage.getItem(key);
+    if (memory.has(key)) return memory.get(key);   // the slow read, or a save, got there first
+    if (v != null) memory.set(key, v);
+    return v;
   },
   async setItem(key, value) {
+    memory.set(key, String(value));
     if (!secureBroken) {
       try { await withLimit(writeSecure(key, value), 'write'); return; } catch (e) { markBroken(e, 'setItem'); }
     }
     await AsyncStorage.setItem(key, value);
   },
   async removeItem(key) {
+    memory.set(key, null);
     if (!secureBroken) {
       try { await withLimit(removeSecure(key), 'remove'); } catch (e) { markBroken(e, 'removeItem'); }
     }
