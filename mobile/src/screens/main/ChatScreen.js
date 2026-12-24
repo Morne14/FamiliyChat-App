@@ -376,6 +376,9 @@ export default function ChatScreen({ navigation, route, embedded, onClose }) {
               keyExtractor={(item) => item.id}
               initialNumToRender={20}
               windowSize={11}
+              // Android drops off-screen rows by default. A box opened from a button inside a message (meeting
+              // notes, edit email) then closed by itself as soon as the keyboard pushed that message off screen.
+              removeClippedSubviews={false}
               renderItem={({ item, index }) => {
                 const older = index < inverted.length - 1 ? inverted[index + 1] : null; // the message above this one
                 const showDate = !older || !isSameDay(older.createdAt, item.createdAt);

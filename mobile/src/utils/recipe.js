@@ -121,3 +121,12 @@ export function timerFrom(text) {
 }
 // "1½ cups flour, sifted" back from a structured ingredient (for editing)
 export const ingredientLine = (i) => [i.qty != null ? niceQty(i.qty) : '', i.unit, i.item].filter(Boolean).join(' ') + (i.note ? `, ${i.note}` : '');
+
+// Which kind of document can the importer read? Returns 'pdf' | 'docx' | 'txt' | null. Some file apps give no extension.
+export const documentKind = (name, mime) => {
+  const ext = String(name || '').toLowerCase().match(/\.([a-z0-9]+)$/)?.[1];
+  if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
+  if (ext === 'docx' || /wordprocessingml\.document/.test(mime || '')) return 'docx';
+  if (ext === 'txt' || ext === 'md' || mime === 'text/plain') return 'txt';
+  return null;
+};

@@ -2,12 +2,15 @@
 //   POST { url }                     web page, Pinterest pin or Instagram post
 //   POST { imagePath }               a photo the app already uploaded to familychat-media (recipes/<uid>/…)
 //   POST { text, url? }              pasted text (e.g. an Instagram caption)
+//   POST { filePath }                a PDF, Word (.docx) or text file uploaded to recipes/<uid>/… (deleted once read)
 // Returns a DRAFT recipe (nothing is saved here): the app shows it for checking, then calls fc_recipe_save.
 //   { recipe: {...}, warnings: [], via: 'page-data' | 'claude' }   or   { error, needsText?: true }
 // Web pages with built-in schema.org Recipe data are read without AI (free, exact). Everything else uses Claude,
 // counted against Jarvis's monthly budget (familychat.recipe_import_check / recipe_import_log).
 import Anthropic from "npm:@anthropic-ai/sdk@0.71.0";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
+import { unzipSync } from "npm:fflate@0.8.2";
+import { docxText, plainText } from "../_shared/doctext.ts";
 
 const FAST = "claude-haiku-5-5";
 const SMART = "claude-sonnet-5-5";          // photos and handwriting
@@ -154,12 +157,13 @@ const RECIPE_TOOL = {
         ingredientRefs: { type: "array", items: { type: "integer" }, description: "0-based positions of ingredients used in this step" } } } },
       tags: { type: "array", items: { type: "string" }, description: "2-5 short lowercase tags, e.g. dinner, chicken, vegetarian" },
       unclear: { type: "array", items: { type: "string" }, description: "anything you could not read or had to guess" },
+      moreRecipes: { type: "array", items: { type: "string" }, description: "names of any OTHER recipes in the input. Return only the first recipe in full." },
       notARecipe: { type: "boolean", description: "true if there is no recipe in the input" },
     },
   },
 };
 const SYSTEM = "You turn recipes into structured data for a family cookbook. Keep the original wording of quantities and steps; do not invent ingredients or steps. " +
-  "Keep the recipe's own units (do not convert). Split combined steps only if they are clearly separate. Mark anything unreadable or guessed in 'unclear'. " +
+  "Keep the recipe's own units (do not convert). Split combined steps only if they are clearly separate. If there are several recipes, return the first and name the others in moreRecipes. Mark anything unreadable or guessed in 'unclear'. " +
   "If the input has no recipe, set notARecipe.";
 
 async function askClaude(model: string, content: any[], user: string, what: string) {
@@ -191,7 +195,33 @@ function fromClaude(x: any, base: Partial<Draft>): { draft: Draft; warnings: str
     cookMin: Number.isInteger(x.cookMin) ? x.cookMin : null, ingredients, steps,
     tags: (Array.isArray(x.tags) ? x.tags : []).map((t: string) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 6),
     photoUrl: null, originalPhotoUrl: null, sourceUrl: null, sourceKind: "manual", ...base } as Draft;
-  return { draft, warnings: (Array.isArray(x.unclear) ? x.unclear : []).map(String).slice(0, 10) };
+  const warnings: string[] = (Array.isArray(x.unclear) ? x.unclear : []).map(String).slice(0, 10);
+  const more: string[] = (Array.isArray(x.moreRecipes) ? x.moreRecipes : []).map(String).filter(Boolean);
+  if (more.length) warnings.unshift(`Only "${draft.title}" was read. Also in there: ${more.slice(0, 8).join(", ")}${more.length > 8 ? "…" : ""}. Add those one at a time by pasting their text.`);
+  return { draft, warnings };
+}
+
+// ---------- 3) an uploaded document ----------
+const MAX_DOC = 4_000_000, MAX_DOC_TEXT = 30000;
+async function importFile(path: string, user: string): Promise<{ draft: Draft; warnings: string[] }> {
+  const { data: file, error } = await db.storage.from(BUCKET).download(path);
+  if (error || !file) throw new UserError("Couldn't open that file");
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  if (bytes.length > MAX_DOC) throw new UserError("That file is over 4 MB. Save just the recipe pages, or take a photo of the page.");
+  if (path.endsWith(".pdf")) {
+    if (new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-") throw new UserError("That isn't a readable PDF");
+    let b64 = ""; for (let i = 0; i < bytes.length; i += 0x8000) b64 += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+    const x = await askClaude(SMART, [{ type: "document", source: { type: "base64", media_type: "application/pdf", data: btoa(b64) } },
+      { type: "text", text: "Read the recipe in this document (it may be a scan)." }], user, "import pdf");
+    return fromClaude(x, { sourceKind: "manual" });
+  }
+  const text = path.endsWith(".docx") ? docxText(bytes, unzipSync) : plainText(bytes);
+  if (text === null) throw new UserError("I couldn't open that file. Save it as a PDF and try again.");
+  if (text.length < 20) throw new UserError("I found no text in that file. If it's a picture of a recipe, add it as a photo.");
+  const x = await askClaude(FAST, [{ type: "text", text: text.slice(0, MAX_DOC_TEXT) }], user, "import document");
+  const out = fromClaude(x, { sourceKind: "manual" });
+  if (text.length > MAX_DOC_TEXT) out.warnings.unshift("That document is long, so I only read the first part of it.");
+  return out;
 }
 
 // keep a copy of the picture so the recipe doesn't break when the site / Instagram link expires
@@ -296,6 +326,16 @@ Deno.serve(async (req) => {
       const { draft, warnings } = fromClaude(x, { sourceKind: "photo", originalPhotoUrl: stored, photoUrl: null });
       return json({ recipe: draft, warnings, via: "claude" });
     }
+    if (typeof body.filePath === "string") {
+      if (!new RegExp(`^recipes/${user}/[\\w\\-]+\\.(pdf|docx|txt)$`).test(body.filePath)) return json({ error: "That file can't be used" }, 400);
+      try {
+        await gate();
+        const { draft, warnings } = await importFile(body.filePath, user);
+        return json({ recipe: draft, warnings, via: "claude" });
+      } finally {
+        await db.storage.from(BUCKET).remove([body.filePath]);   // only needed while reading it
+      }
+    }
     if (typeof body.text === "string" && body.text.trim()) {
       if (body.text.length > 30000) return json({ error: "That's too much text" }, 400);
       await gate();
@@ -310,7 +350,7 @@ Deno.serve(async (req) => {
       if (r.via === "page-data") await db.rpc("recipe_import_log", { p_user: user, p_what: `import page-data: ${body.url}`, p_model: null, p_in: 0, p_out: 0, p_cost: 0, p_ok: true, p_error: null });
       return json({ recipe: r.draft, warnings: r.warnings, via: r.via });
     }
-    return json({ error: "Send a link, a photo or some text" }, 400);
+    return json({ error: "Send a link, a photo, a document or some text" }, 400);
   } catch (e) {
     if (e instanceof UserError) return json({ error: e.message, needsText: e.needsText || undefined }, 200);
     console.error(e);

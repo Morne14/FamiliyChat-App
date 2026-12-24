@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { recipeList, recipeGet, recipeSave, recipeDelete, recipeFavorite, recipeToGroceries, recipeUpload, recipeImportUrl, recipeImportText, recipeImportPhoto, recipeSetPhoto } from '../api/cookbook.api';
+import { recipeList, recipeGet, recipeSave, recipeDelete, recipeFavorite, recipeToGroceries, recipeUpload, recipeImportUrl, recipeImportText, recipeImportPhoto, recipeImportDocument, recipeSetPhoto } from '../api/cookbook.api';
 import { useSignedUrl } from '../utils/media';
 import MealWeek from './MealWeek';
 import { compressImage } from '../utils/imageCompress';
-import { showIngredient, minutesLabel, clock, timerLabel, sections, niceQty, parseIngredient, ingredientLine, timerFrom } from '../utils/recipe';
+import { showIngredient, minutesLabel, clock, timerLabel, sections, niceQty, parseIngredient, ingredientLine, timerFrom, documentKind } from '../utils/recipe';
 
 // Family cookbook panel for the desktop: browse, read (big text, servings, units, timers), add by link / photo / text, edit.
 const pill = (on) => ({ padding: '6px 12px', borderRadius: 16, border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}`, background: on ? 'var(--accent)' : 'transparent', color: on ? '#111' : 'var(--text)', cursor: 'pointer', fontWeight: 600, fontSize: 13 });
@@ -263,6 +263,7 @@ function Edit({ id, onBack, onSaved }) {
   const [err, setErr] = useState('');
   const [warn, setWarn] = useState([]);
   const fileRef = useRef(null);
+  const docRef = useRef(null);
   const picRef = useRef(null);
   useEffect(() => { if (id) recipeGet(id).then((r) => setD(toDraft(r))).catch((e) => setErr(e.message)); }, [id]);
   const run = async (fn) => {
@@ -298,7 +299,7 @@ function Edit({ id, onBack, onSaved }) {
       <>
         <Head title="Add a recipe" onBack={onBack} />
         <div style={{ padding: '0 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', gap: 6 }}>{[['link', 'Link'], ['photo', 'Photo'], ['text', 'Text']].map(([m, l]) => <button key={m} style={pill(mode === m)} onClick={() => setMode(m)}>{l}</button>)}</div>
+          <div style={{ display: 'flex', gap: 6 }}>{[['link', 'Link'], ['photo', 'Photo'], ['file', 'File'], ['text', 'Text']].map(([m, l]) => <button key={m} style={pill(mode === m)} onClick={() => setMode(m)}>{l}</button>)}</div>
           {busy ? <div style={{ padding: 40, textAlign: 'center', color: 'var(--text-dim)' }}>Reading the recipe… (usually under 20 seconds)</div> : <>
             {mode === 'link' && <><input style={input} autoFocus placeholder="https://… (recipe site, Instagram, Pinterest)" value={text} onChange={(e) => setText(e.target.value)}
               onKeyDown={(e) => e.key === 'Enter' && text.trim() && run(() => recipeImportUrl(text.trim()))} />
@@ -306,6 +307,15 @@ function Edit({ id, onBack, onSaved }) {
             {mode === 'photo' && <><div style={{ color: 'var(--text-dim)' }}>A scan or photo of a recipe card or cookbook page. Handwriting works.</div>
               <input ref={fileRef} type="file" accept="image/*" style={{ display: 'none' }} onChange={async (e) => { const f = e.target.files?.[0]; if (f) run(async () => recipeImportPhoto(await compressImage(f, { maxEdge: 1800, quality: 0.82 }))); }} />
               <div><button style={btn} onClick={() => fileRef.current?.click()}>Choose photo…</button></div></>}
+            {mode === 'file' && <><div style={{ color: 'var(--text-dim)' }}>A PDF, Word (.docx) or text file, up to 4 MB. If it holds several recipes, I read the first one.</div>
+              <input ref={docRef} type="file" accept=".pdf,.docx,.txt,.md" style={{ display: 'none' }} onChange={(e) => {
+                const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+                const kind = documentKind(f.name, f.type);
+                if (!kind) setErr('Choose a PDF, a Word (.docx) or a text file.');
+                else if (f.size > 4000000) setErr('That file is over 4 MB. Save just the recipe pages, or take a photo of the page.');
+                else run(() => recipeImportDocument(f, kind));
+              }} />
+              <div><button style={btn} onClick={() => docRef.current?.click()}>Choose a document…</button></div></>}
             {mode === 'text' && <><textarea style={{ ...input, minHeight: 200 }} autoFocus placeholder="Paste the recipe or an Instagram caption" value={text} onChange={(e) => setText(e.target.value)} />
               <div style={{ display: 'flex', gap: 8 }}><button style={btn} disabled={!text.trim()} onClick={() => run(() => recipeImportText(text.trim()))}>Sort it out for me</button>
                 <button style={ghost} onClick={() => setD(toDraft({}))}>Start blank</button></div></>}

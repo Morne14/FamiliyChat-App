@@ -309,6 +309,7 @@ export const jarvisEmailPreview = async (actionId) => rpc('fc_jarvis_email_previ
 export const jarvisEmailEdit = async (actionId, edit) => rpc('fc_jarvis_email_edit', { p_action_id: actionId, p_edit: edit });
 export const jarvisEmailTextEdit = async (actionId, to, subject, body) => rpc('fc_jarvis_email_text_edit', { p_action_id: actionId, p_to: to, p_subject: subject, p_body: body });
 export const mailWidget = async () => rpc('fc_mail_widget');
+export const mailTrash = async (actionId) => rpc('fc_mail_trash', { p_action_id: actionId });
 export const mailSnooze = async (actionId, days) => rpc('fc_mail_snooze', { p_action_id: actionId, p_days: days });
 export const jarvisEmailPick = async (actionId, idx) => rpc('fc_jarvis_email_pick', { p_action_id: actionId, p_idx: idx });
 export const jarvisRecapTasksSet = async (actionId, on) => rpc('fc_jarvis_recap_tasks_set', { p_action_id: actionId, p_on: on });

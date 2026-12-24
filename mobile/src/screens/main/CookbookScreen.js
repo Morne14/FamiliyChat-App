@@ -13,7 +13,7 @@ import MealWeek from '../../components/cookbook/MealWeek';
 import ShopWeek from '../../components/cookbook/ShopWeek';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
-// The family cookbook: everyone's recipes in one place. Search, tags, favourites; + to add from a link, photo, text or Jarvis.
+// The family cookbook: everyone's recipes in one place. Search, tags, favourites; + to add from a link, photo, document, text or Jarvis.
 function Thumb({ item, s, colors, onPress }) {
   const uri = useSignedUrl(item.photoUrl);
   return (
@@ -67,6 +67,7 @@ export default function CookbookScreen({ navigation }) {
   const OPTIONS = [
     ['link-outline', 'Paste a link', 'Any recipe website, Instagram or Pinterest', () => go('link')],
     ['camera-outline', 'Photo of a card or book', 'Handwriting works too', () => go('photo')],
+    ['document-text-outline', 'Upload a document', 'PDF, Word or text file', () => go('file')],
     ['create-outline', 'Type or paste it', 'Paste a caption, or write it out', () => go('text')],
     ['sparkles-outline', 'Ask Jarvis', 'Jarvis can write one and save it here', () => { setMenu(false);
       Alert.alert('Ask Jarvis', 'Message Jarvis something like:\n\n"Save a recipe for chicken curry for 4"\n"What can we make with chicken, rice and peppers?"'); }],

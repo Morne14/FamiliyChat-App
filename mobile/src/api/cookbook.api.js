@@ -35,11 +35,11 @@ export const recipeGet = async (id) => {
 export const recipeForget = (id) => AsyncStorage.removeItem(CACHE(id)).catch(() => {});
 
 // upload a picture / card scan / voice note into recipes/<me>/…  → stored URL
-export const recipeUpload = async (uri, mime = 'image/jpeg') => {
+export const recipeUpload = async (uri, mime = 'image/jpeg', docExt = null) => {
   const { data } = await supabase.auth.getSession();
   const me = data.session?.user?.id;
   if (!me) throw new Error('Sign in first');
-  const ext = mime.includes('png') ? 'png' : mime.includes('m4a') || mime.includes('mp4') || mime.includes('aac') ? 'm4a' : 'jpg';
+  const ext = docExt || (mime.includes('png') ? 'png' : mime.includes('m4a') || mime.includes('mp4') || mime.includes('aac') ? 'm4a' : 'jpg');
   const path = `recipes/${me}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
   const url = await uploadFile('familychat-media', path, uri, mime);
   return { url, path };
@@ -66,6 +66,12 @@ export const recipeImportText = (text, url) => invoke({ text, url: url || undefi
 export const recipeImportPhoto = async (uri) => {
   const { path } = await recipeUpload(uri, 'image/jpeg');
   return invoke({ imagePath: path });
+};
+
+const DOC_MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain' };
+export const recipeImportDocument = async (uri, ext) => {
+  const { path } = await recipeUpload(uri, DOC_MIME[ext], ext);
+  return invoke({ filePath: path });
 };
 
 // Weekly meal plan (meal-plan.sql). Days are plain YYYY-MM-DD dates.

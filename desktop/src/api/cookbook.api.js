@@ -33,6 +33,16 @@ export const recipeImportUrl = (url) => invoke({ url });
 export const recipeImportText = (text) => invoke({ text });
 export const recipeImportPhoto = async (file) => { const { path } = await recipeUpload(file); return invoke({ imagePath: path }); };
 
+const DOC_MIME = { pdf: 'application/pdf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', txt: 'text/plain' };
+export const recipeImportDocument = async (file, ext) => {
+  const { data } = await supabase.auth.getSession();
+  const me = data.session?.user?.id;
+  if (!me) throw new Error('Sign in first');
+  const path = `recipes/${me}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+  await uploadFile('familychat-media', path, file, DOC_MIME[ext]);
+  return invoke({ filePath: path });
+};
+
 // Weekly meal plan (meal-plan.sql). Days are plain YYYY-MM-DD dates.
 export const mealWeek = (from = null, days = 7) => rpc('fc_meal_week', { p_from: from, p_days: days });
 export const mealSet = (id, meal) => rpc('fc_meal_set', { p_id: id || null, p_meal: meal });

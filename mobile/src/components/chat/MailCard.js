@@ -2,14 +2,15 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert, ActivityIndicator } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useTheme } from '../../contexts/ThemeContext';
-import { mailWidget, mailSnooze, jarvisDecide, jarvisNote, googleStatus } from '../../api/chat.api';
+import { mailWidget, mailSnooze, mailTrash, jarvisDecide, jarvisNote, googleStatus } from '../../api/chat.api';
 import { onColor } from '../../utils/onColor';
 import { logError } from '../../utils/logger';
 import JarvisApproval from './JarvisApproval';
 import NoteModal from './NoteModal';
 
 // "Emails that need you" on the dashboard: what the daily mail check found, one row each.
-// Make task / Snooze / Dismiss act at once; a reply shows its wordings and waits for Approve. Nothing is sent without it.
+// Make task / Snooze / Dismiss act at once; Delete asks first, then moves the email to the Gmail Bin.
+// A reply shows its wordings and waits for Approve. Nothing is sent without it.
 const ago = (d) => {
   const h = Math.round((Date.now() - new Date(d).getTime()) / 3600000);
   if (h < 1) return 'Just now';
@@ -41,6 +42,10 @@ export default function MailCard({ width, only }) {
   const makeTask = (r) => run(r, async () => { await jarvisDecide(r.id, true); if (r.replyAction) await jarvisDecide(r.replyAction, false).catch(() => {}); });
   const dismiss = (r) => run(r, async () => { await jarvisDecide(r.id, false); if (r.replyAction) await jarvisDecide(r.replyAction, false).catch(() => {}); });
   const later = (r, days) => run(r, () => mailSnooze(r.id, days));
+  const remove = (r) => Alert.alert('Delete this email?', `${r.from || 'Someone'}: ${r.subject || r.title}\n\nIt moves to your Gmail Bin, where you can get it back for 30 days.`, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Move to Bin', style: 'destructive', onPress: () => run(r, () => mailTrash(r.id)) },
+  ]);
   const sendNote = async (r, t) => {
     try { await jarvisNote(r.id, t); Alert.alert('Jarvis', 'Sent. He will answer in this chat.'); }
     catch (e) { Alert.alert('Jarvis', e.message || 'Could not send the note'); throw e; }
@@ -78,6 +83,7 @@ export default function MailCard({ width, only }) {
               <Btn icon="checkbox-outline" label="Make task" onPress={() => makeTask(r)} />
               <Btn icon="time-outline" label="Snooze" onPress={() => setSnooze(snooze === r.id ? null : r.id)} />
               <Btn icon="close" label="Dismiss" onPress={() => dismiss(r)} />
+              <Btn icon="trash-outline" label="Delete" onPress={() => remove(r)} />
               <Btn icon="create-outline" label="Something else" onPress={() => setNoteFor(r.id)} />
             </View>
           )}

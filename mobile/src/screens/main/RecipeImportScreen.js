@@ -4,15 +4,16 @@ import { Ionicons } from '@expo/vector-icons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as DocumentPicker from 'expo-document-picker';
 import { Audio } from 'expo-av';
 import { useTheme } from '../../contexts/ThemeContext';
 import { useSignedUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
-import { recipeImportUrl, recipeImportText, recipeImportPhoto, recipeSave, recipeUpload, recipeGet, recipeSetPhoto } from '../../api/cookbook.api';
-import { parseIngredient, ingredientLine, timerFrom } from '../../utils/recipe';
+import { recipeImportUrl, recipeImportText, recipeImportPhoto, recipeImportDocument, recipeSave, recipeUpload, recipeGet, recipeSetPhoto } from '../../api/cookbook.api';
+import { parseIngredient, ingredientLine, timerFrom, documentKind } from '../../utils/recipe';
 
-// Add or edit a recipe. Imports (link / photo / text) arrive as a DRAFT: nothing is saved until you check it and tap Save.
-// params: { mode: 'link'|'photo'|'text' }  or  { id } to edit an existing recipe
+// Add or edit a recipe. Imports (link / photo / document / text) arrive as a DRAFT: nothing is saved until you check it and tap Save.
+// params: { mode: 'link'|'photo'|'file'|'text' }  or  { id } to edit an existing recipe
 const STAGES = ['Fetching the page…', 'Reading the recipe…', 'Sorting ingredients and steps…', 'Almost there…'];
 
 function Pic({ url, style }) {
@@ -48,6 +49,7 @@ export default function RecipeImportScreen({ navigation, route }) {
   useEffect(() => {
     if (editId) recipeGet(editId).then((r) => setD(toEditable(r))).catch((e) => setError(e.message));
     else if (route.params?.mode === 'photo') pickPhoto();
+    else if (route.params?.mode === 'file') pickDocument();
   }, []);
   useEffect(() => {
     if (!busy) return;
@@ -85,6 +87,19 @@ export default function RecipeImportScreen({ navigation, route }) {
     const small = await ImageManipulator.manipulateAsync(res.assets[0].uri, [{ resize: { width: 1800 } }], { compress: 0.82, format: ImageManipulator.SaveFormat.JPEG });
     setMode('photo');
     run(() => recipeImportPhoto(small.uri));
+  }
+
+  async function pickDocument() {
+    try {
+      setError(null);
+      const res = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true });
+      const doc = res.canceled ? null : res.assets?.[0];
+      if (!doc) return;
+      const kind = documentKind(doc.name, doc.mimeType);
+      if (!kind) { setError('Choose a PDF, a Word (.docx) or a text file. For a picture, use Photo.'); return; }
+      if (doc.size > 4000000) { setError('That file is over 4 MB. Save just the recipe pages, or take a photo of the page.'); return; }
+      run(() => recipeImportDocument(doc.uri, kind));
+    } catch (e) { logError('RecipeImport', e); setError(e.message || 'Could not open that file'); }
   }
 
   const choosePicture = async () => {
@@ -171,7 +186,7 @@ export default function RecipeImportScreen({ navigation, route }) {
           ) : editId ? <ActivityIndicator color={colors.primary} /> : (
             <>
               <View style={s.tabs}>
-                {[['link', 'Link'], ['photo', 'Photo'], ['text', 'Text']].map(([k, label]) => (
+                {[['link', 'Link'], ['photo', 'Photo'], ['file', 'File'], ['text', 'Text']].map(([k, label]) => (
                   <TouchableOpacity key={k} style={[s.tab, mode === k && s.tabOn]} onPress={() => { setMode(k); setError(null); }}>
                     <Text style={[s.tabText, mode === k && { color: '#fff' }]}>{label}</Text>
                   </TouchableOpacity>
@@ -194,6 +209,12 @@ export default function RecipeImportScreen({ navigation, route }) {
                   <Text style={s.hint}>Grandma’s card, a cookbook page, a magazine — handwriting works. Hold the phone straight above it, in good light.</Text>
                   <TouchableOpacity style={s.big} onPress={() => pickPhoto(true)}><Text style={s.bigText}>Take a photo</Text></TouchableOpacity>
                   <TouchableOpacity style={[s.big, s.bigAlt]} onPress={() => pickPhoto(false)}><Text style={[s.bigText, { color: colors.primary }]}>Choose from gallery</Text></TouchableOpacity>
+                </>
+              )}
+              {mode === 'file' && (
+                <>
+                  <Text style={s.hint}>A PDF, Word (.docx) or text file, up to 4 MB. If it holds several recipes, I read the first one.</Text>
+                  <TouchableOpacity style={s.big} onPress={pickDocument}><Text style={s.bigText}>Choose a document</Text></TouchableOpacity>
                 </>
               )}
               {mode === 'text' && (
