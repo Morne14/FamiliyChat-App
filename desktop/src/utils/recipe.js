@@ -70,6 +70,14 @@ export const ingredientText = (ing, factor, system) => {
   return [s.approx ? `≈${s.qty}` : s.qty, s.unit, s.item].filter(Boolean).join(' ') + (s.note ? `, ${s.note}` : '');
 };
 
+// ½× 1× 2× 3× buttons on a recipe
+export const BATCHES = [[0.5, '½×'], [1, '1×'], [2, '2×'], [3, '3×']];
+export const batchNote = (f) => {
+  if (Math.abs(f - 1) < 0.001) return '';
+  const word = Math.abs(f - 0.5) < 0.001 ? 'halved' : Math.abs(f - 2) < 0.001 ? 'doubled' : Math.abs(f - 3) < 0.001 ? 'tripled' : 'adjusted';
+  return `Amounts ${word}. Check pan size and baking time.`;
+};
+
 export const minutesLabel = (m) => (!m ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`);
 export const clock = (sec) => { const s = Math.max(0, Math.round(sec)); const h = Math.floor(s / 3600); const m = Math.floor((s % 3600) / 60); const r = s % 60;
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}` : `${m}:${String(r).padStart(2, '0')}`; };

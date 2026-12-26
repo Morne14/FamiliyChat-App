@@ -14,7 +14,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useSignedUrl, resolveMediaUrl } from '../../utils/media';
 import { logError } from '../../utils/logger';
 import { recipeGet, recipeFavorite, recipeCooked, recipeCookedDelete, recipeToGroceries, recipeDelete, recipeUpload, recipeForget, mealSet, recipeSetPhoto } from '../../api/cookbook.api';
-import { showIngredient, ingredientText, minutesLabel, clock, timerLabel, sections, niceQty } from '../../utils/recipe';
+import { showIngredient, ingredientText, minutesLabel, clock, timerLabel, sections, niceQty, BATCHES, batchNote } from '../../utils/recipe';
 
 // One recipe, made for the kitchen: the screen stays on, text grows (A+ or pinch) up to 2.5×, amounts follow the servings,
 // each step shows the ingredients it needs, timers ring even when the phone is locked.
@@ -37,6 +37,7 @@ export default function RecipeScreen({ navigation, route }) {
   const [scale, setScale] = useState(1);
   const [units, setUnits] = useState('as-written');
   const [servings, setServings] = useState(null);
+  const [batch, setBatch] = useState(1);
   const [ticked, setTicked] = useState({});
   const [timers, setTimers] = useState([]);         // {key, label, endsAt, notif}
   const [, tick] = useState(0);
@@ -111,7 +112,10 @@ export default function RecipeScreen({ navigation, route }) {
     );
   }
 
-  const factor = r.servings && servings ? servings / r.servings : 1;
+  // recipes with a serving size scale the servings; those without one keep a plain batch number
+  const factor = r.servings ? (servings || r.servings) / r.servings : batch;
+  const setFactor = (b) => (r.servings ? setServings(r.servings * b) : setBatch(b));
+  const toBuy = r.servings ? { id, servings: servings || undefined } : { id, batch };
   const setUnit = (u) => { setUnits(u); AsyncStorage.setItem('recipe:units', u).catch(() => {}); };
   const amount = (ing) => { const x = showIngredient(ing, factor, units); return [x.approx ? `≈${x.qty}` : x.qty, x.unit].filter(Boolean).join(' '); };
 
@@ -169,10 +173,10 @@ export default function RecipeScreen({ navigation, route }) {
     ]);
   };
   const toggleFav = async () => { setR({ ...r, favorite: !r.favorite }); try { await recipeFavorite(id, !r.favorite); } catch { setR(r); } };
-  const groceries = () => Alert.alert('Add to Groceries?', `The ingredients for ${servings || r.servings || ''} ${servings || r.servings ? 'servings ' : ''}go on the family Groceries list in the Planner.`, [
+  const groceries = () => Alert.alert('Add to Groceries?', `The ingredients for ${r.servings ? `${niceQty(servings || r.servings)} servings ` : batch !== 1 ? `${niceQty(batch)}× the recipe ` : 'this recipe '}go on the family Groceries list in the Planner.`, [
     { text: 'Cancel', style: 'cancel' },
     { text: 'Add', onPress: async () => {
-      try { const x = await recipeToGroceries([{ id, servings: servings || undefined }]);
+      try { const x = await recipeToGroceries([toBuy]);
         Alert.alert('Groceries', `${x.added} added${x.alreadyThere ? `, ${x.alreadyThere} already on the list` : ''}.`); }
       catch (e) { Alert.alert('Could not add', e.message); }
     } },
@@ -261,6 +265,27 @@ export default function RecipeScreen({ navigation, route }) {
           <Text style={s.meta}>
             {[r.by && `Added by ${r.by}`, totalMin ? minutesLabel(totalMin) : null, r.rating ? `★ ${r.rating}` : null, r.cooked ? `made ${r.cooked}×` : null].filter(Boolean).join(' · ')}
           </Text>
+          <View style={s.howMuch}>
+            <Text style={s.howTitle}>How much are you making?</Text>
+            {r.servings ? (
+              <View style={s.servings}>
+                <TouchableOpacity onPress={() => setServings(Math.max(1, (servings || r.servings) - 1))} style={s.round} accessibilityLabel="Fewer servings"><Ionicons name="remove" size={28} color="#fff" /></TouchableOpacity>
+                <View style={{ alignItems: 'center', flex: 1 }}>
+                  <Text style={s.servNum}>{niceQty(servings || r.servings)}</Text>
+                  <Text style={s.servText}>servings</Text>
+                </View>
+                <TouchableOpacity onPress={() => setServings((servings || r.servings) + 1)} style={s.round} accessibilityLabel="More servings"><Ionicons name="add" size={28} color="#fff" /></TouchableOpacity>
+              </View>
+            ) : null}
+            <View style={s.batchRow}>
+              {BATCHES.map(([b, label]) => { const on = Math.abs(factor - b) < 0.001; return (
+                <TouchableOpacity key={b} onPress={() => setFactor(b)} style={[s.batch, on && s.batchOn]} accessibilityLabel={`${label} batch`} accessibilityState={{ selected: on }}>
+                  <Text style={[s.batchText, on && { color: '#fff' }]}>{label}</Text>
+                </TouchableOpacity>); })}
+            </View>
+            <Text style={s.howNote}>{batchNote(factor) || 'As the recipe is written. Tap to make more or less.'}</Text>
+          </View>
+
           {!!r.description && <Text style={s.p}>{r.description}</Text>}
 
           {(r.story || r.voiceNoteUrl || r.originalPhotoUrl) && (
@@ -274,22 +299,14 @@ export default function RecipeScreen({ navigation, route }) {
             </View>
           )}
 
-          <View style={s.controls}>
-            {r.servings ? (
-              <View style={s.servings}>
-                <TouchableOpacity onPress={() => setServings(Math.max(1, (servings || r.servings) - 1))} style={s.round}><Ionicons name="remove" size={20} color={colors.text} /></TouchableOpacity>
-                <Text style={s.servText}>{niceQty(servings || r.servings)} servings</Text>
-                <TouchableOpacity onPress={() => setServings((servings || r.servings) + 1)} style={s.round}><Ionicons name="add" size={20} color={colors.text} /></TouchableOpacity>
-              </View>
-            ) : <View />}
+          <View style={s.ingHead}>
+            <Text style={s.h2}>Ingredients</Text>
             <View style={s.unitRow}>
               {UNITS.map(([k, label]) => (
                 <TouchableOpacity key={k} onPress={() => setUnit(k)} style={[s.unit, units === k && s.unitOn]}><Text style={[s.unitText, units === k && { color: '#fff' }]}>{label}</Text></TouchableOpacity>
               ))}
             </View>
           </View>
-
-          <Text style={s.h2}>Ingredients</Text>
           {sections(r.ingredients).map((g) => (
             <View key={g.name || '-'}>
               {!!g.name && <Text style={s.h3}>{g.name}</Text>}
@@ -469,10 +486,18 @@ const styles = (c, k) => StyleSheet.create({
   storyTitle: { color: c.textSecondary, fontWeight: '800', fontSize: 12 * k, letterSpacing: 1, textTransform: 'uppercase' },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: c.primary, borderRadius: 18, paddingHorizontal: 12, paddingVertical: 6, alignSelf: 'flex-start' },
   pillText: { color: c.primary, fontWeight: '700', fontSize: 14 * Math.min(k, 1.5) },
-  controls: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginTop: 10 },
-  servings: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  round: { width: 36, height: 36, borderRadius: 18, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
-  servText: { color: c.text, fontWeight: '700', fontSize: 15 * Math.min(k, 1.5) },
+  howMuch: { borderWidth: 1.5, borderColor: c.primary, borderRadius: 14, padding: 12, gap: 10, marginTop: 4, marginBottom: 4 },
+  howTitle: { color: c.text, fontSize: 16 * Math.min(k, 1.5), fontWeight: '800', textAlign: 'center' },
+  howNote: { color: c.textSecondary, fontSize: 12 * k, textAlign: 'center' },
+  servings: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  round: { width: 56, height: 56, borderRadius: 28, backgroundColor: c.primary, alignItems: 'center', justifyContent: 'center' },
+  servNum: { color: c.text, fontWeight: '800', fontSize: 30 * Math.min(k, 1.5) },
+  servText: { color: c.textSecondary, fontSize: 13 * Math.min(k, 1.5) },
+  batchRow: { flexDirection: 'row', gap: 8 },
+  batch: { flex: 1, minHeight: 48, borderRadius: 10, borderWidth: 1.5, borderColor: c.primary, alignItems: 'center', justifyContent: 'center' },
+  batchOn: { backgroundColor: c.primary },
+  batchText: { color: c.text, fontSize: 17, fontWeight: '800' },
+  ingHead: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'flex-end', justifyContent: 'space-between', gap: 8 },
   unitRow: { flexDirection: 'row', backgroundColor: c.surface, borderRadius: 10, padding: 3 },
   unit: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 8 },
   unitOn: { backgroundColor: c.primary },

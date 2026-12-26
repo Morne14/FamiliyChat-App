@@ -265,7 +265,7 @@ END $$;
 -- add recipes' ingredients to the family "Groceries" task list (Planner), merged ("eggs ×5")
 CREATE OR REPLACE FUNCTION public.fc_recipe_to_groceries(p_recipes jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER
   SET search_path TO 'familychat', 'public', 'auth' AS $$
--- p_recipes: [{ id, servings }]  (servings NULL = as written)
+-- p_recipes: [{ id, servings, batch }]  (both NULL = as written; batch is for recipes with no serving size)
 DECLARE v_me text := auth.uid()::text; v_list text; v_added int := 0; v_merged int := 0; g record; v_title text;
 BEGIN
   PERFORM familychat.fc_require_active();
@@ -275,7 +275,8 @@ BEGIN
   FOR g IN
     SELECT lower(btrim(i->>'item')) AS item_key, min(btrim(i->>'item')) AS item, lower(coalesce(i->>'unit', '')) AS unit,
            sum(CASE WHEN i ? 'qty' AND jsonb_typeof(i->'qty') = 'number'
-                    THEN (i->>'qty')::numeric * coalesce((sel->>'servings')::numeric / nullif(r.servings, 0), 1) END) AS qty,
+                    THEN (i->>'qty')::numeric * coalesce((sel->>'servings')::numeric / nullif(r.servings, 0),
+                                                         CASE WHEN sel->>'batch' IS NOT NULL THEN least(greatest((sel->>'batch')::numeric, 0.25), 10) END, 1) END) AS qty,
            string_agg(DISTINCT r.title, ', ') AS recipes
       FROM jsonb_array_elements(p_recipes) sel
       JOIN "Recipe" r ON r.id = sel->>'id'

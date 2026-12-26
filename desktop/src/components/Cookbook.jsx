@@ -3,7 +3,7 @@ import { recipeList, recipeGet, recipeSave, recipeDelete, recipeFavorite, recipe
 import { useSignedUrl } from '../utils/media';
 import MealWeek from './MealWeek';
 import { compressImage } from '../utils/imageCompress';
-import { showIngredient, minutesLabel, clock, timerLabel, sections, niceQty, parseIngredient, ingredientLine, timerFrom, documentKind } from '../utils/recipe';
+import { showIngredient, minutesLabel, clock, timerLabel, sections, niceQty, parseIngredient, ingredientLine, timerFrom, documentKind, BATCHES, batchNote } from '../utils/recipe';
 
 // Family cookbook panel for the desktop: browse, read (big text, servings, units, timers), add by link / photo / text, edit.
 const pill = (on) => ({ padding: '6px 12px', borderRadius: 16, border: `1px solid ${on ? 'var(--accent)' : 'var(--border)'}`, background: on ? 'var(--accent)' : 'transparent', color: on ? '#111' : 'var(--text)', cursor: 'pointer', fontWeight: 600, fontSize: 13 });
@@ -102,6 +102,7 @@ function Recipe({ id, onBack, onEdit }) {
   const [k, setK] = useState(() => Math.min(2.5, Math.max(1, parseFloat(localStorage.getItem('recipe:scale')) || 1)));
   const [units, setUnits] = useState(() => localStorage.getItem('recipe:units') || 'as-written');
   const [servings, setServings] = useState(null);
+  const [batch, setBatch] = useState(1);
   const [ticked, setTicked] = useState({});
   const [timers, setTimers] = useState([]);
   const [, tick] = useState(0);
@@ -130,7 +131,10 @@ function Recipe({ id, onBack, onEdit }) {
   const zoom = (v) => { const n = Math.round(Math.min(2.5, Math.max(1, v)) * 20) / 20; setK(n); localStorage.setItem('recipe:scale', String(n)); };
   if (!r) return <><Head title="" onBack={onBack} /><div style={{ padding: 20, color: err ? 'var(--danger)' : 'var(--text-dim)' }}>{err || 'Loading…'}</div></>;
 
-  const factor = r.servings && servings ? servings / r.servings : 1;
+  // recipes with a serving size scale the servings; those without one keep a plain batch number
+  const factor = r.servings ? (servings || r.servings) / r.servings : batch;
+  const setFactor = (b) => (r.servings ? setServings(r.servings * b) : setBatch(b));
+  const toBuy = r.servings ? { id, servings: servings || undefined } : { id, batch };
   const amount = (ing) => { const x = showIngredient(ing, factor, units); return [x.approx ? `≈${x.qty}` : x.qty, x.unit].filter(Boolean).join(' '); };
   const stepIng = (st) => (st.ingredientRefs || []).map((i) => r.ingredients[i]).filter(Boolean);
   const startTimer = (i) => {
@@ -146,7 +150,7 @@ function Recipe({ id, onBack, onEdit }) {
         <button className="icon-btn" title="Bigger text" onClick={() => zoom(k + 0.25)} style={{ fontSize: 18 }}>A+</button>
         <button className="icon-btn" title="Favourite" onClick={async () => { await recipeFavorite(id, !r.favorite).catch(() => {}); load(); }} style={{ color: r.favorite ? '#e0245e' : undefined }}>{r.favorite ? '♥' : '♡'}</button>
         <button className="icon-btn" title="Add ingredients to the family Groceries list" onClick={async () => {
-          try { const x = await recipeToGroceries([{ id, servings: servings || undefined }]); setNotice(`🛒 ${x.added} added to Groceries${x.alreadyThere ? `, ${x.alreadyThere} already there` : ''}`); }
+          try { const x = await recipeToGroceries([toBuy]); setNotice(`🛒 ${x.added} added to Groceries${x.alreadyThere ? `, ${x.alreadyThere} already there` : ''}`); }
           catch (e) { setNotice(e.message); }
         }}>🛒</button>
         {r.canEdit && <button className="icon-btn" title="Edit" onClick={() => onEdit(id)}>✎</button>}
@@ -197,14 +201,17 @@ function Recipe({ id, onBack, onEdit }) {
             <div><div style={{ fontSize: 12, fontWeight: 800, color: 'var(--text-dim)', textTransform: 'uppercase' }}>The story</div><p style={{ fontSize: fs(15), margin: '6px 0' }}>{r.story}</p></div>
           </div>
         )}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, margin: '16px 0', flexWrap: 'wrap' }}>
-          {r.servings ? <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <button style={ghost} onClick={() => setServings(Math.max(1, (servings || r.servings) - 1))}>−</button>
-            <b>{niceQty(servings || r.servings)} servings</b>
-            <button style={ghost} onClick={() => setServings((servings || r.servings) + 1)}>＋</button>
+        <div style={{ border: '1.5px solid var(--accent)', borderRadius: 12, padding: 12, margin: '16px 0', display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          <b style={{ fontSize: fs(15) }}>How much are you making?</b>
+          {r.servings ? <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <button style={{ ...ghost, fontSize: 22, minWidth: 44, minHeight: 44 }} title="Fewer servings" onClick={() => setServings(Math.max(1, (servings || r.servings) - 1))}>−</button>
+            <b style={{ fontSize: fs(17) }}>{niceQty(servings || r.servings)} servings</b>
+            <button style={{ ...ghost, fontSize: 22, minWidth: 44, minHeight: 44 }} title="More servings" onClick={() => setServings((servings || r.servings) + 1)}>＋</button>
           </div> : null}
-          <div style={{ display: 'flex', gap: 4 }}>{UNITS.map(([u, label]) => <button key={u} style={pill(units === u)} onClick={() => { setUnits(u); localStorage.setItem('recipe:units', u); }}>{label}</button>)}</div>
+          <div style={{ display: 'flex', gap: 6 }}>{BATCHES.map(([b, label]) => <button key={b} style={{ ...pill(Math.abs(factor - b) < 0.001), fontSize: 16, padding: '8px 18px' }} onClick={() => setFactor(b)}>{label}</button>)}</div>
+          <span style={{ fontSize: fs(13), color: 'var(--text-dim)' }}>{batchNote(factor) || 'As the recipe is written.'}</span>
         </div>
+        <div style={{ display: 'flex', gap: 4, marginBottom: 6 }}>{UNITS.map(([u, label]) => <button key={u} style={pill(units === u)} onClick={() => { setUnits(u); localStorage.setItem('recipe:units', u); }}>{label}</button>)}</div>
         <div style={{ display: 'grid', gridTemplateColumns: 'minmax(220px, 1fr) 2fr', gap: 28 }}>
           <div>
             <h2 style={{ fontSize: fs(19) }}>Ingredients</h2>
